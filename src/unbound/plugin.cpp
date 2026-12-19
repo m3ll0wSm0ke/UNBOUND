@@ -16,7 +16,7 @@
 #include "weapons.h"
 #include <memory>
 using namespace unbound;
-static constexpr const char* kVersion = "0.6.3-dev";
+static constexpr const char* kVersion = "0.6.4-dev";
 static constexpr uint32_t kGameBuild = 1794606036;  // Xbox Series 1.0.2.1
 static constexpr uint32_t kMinHook = 0x001100;      // 0.17.0 (0xMMmmpp)
 static HMODULE g_module;
@@ -191,7 +191,7 @@ static void scriptMain() {
     unloadHandlerRegister(g_module, onUnload);
     applyConfig();
     g_log.info("ready");
-    showNotification("UNBOUND 0.6.3-dev loaded");
+    showNotification("UNBOUND 0.6.4-dev loaded");
     bool wasFree = false;
     Story story_ = Story::Unknown;
     Entity player;
@@ -207,6 +207,10 @@ static void scriptMain() {
         // With the engine's help, Standard leaves the partner in the player's group, so they can keep following.
         const bool cover = freeRoam && g_config.partnerCover && g_config.companionMode != kOff && g_engine.active();
         if (!cover) g_hospital.leave(freeRoam ? "switched off" : "mission, loading or off");
+        if (PartnerCover::swapAsked() && g_hospital.away()) {
+            g_hospital.leave("a swap has begun");  // holding it back would leave the player stuck
+            showNotification("UNBOUND: your partner left hospital early");
+        }
         g_hospital.frame();
         const bool away = g_hospital.away();  // protected again while they are down
         PartnerCover::noSwap(away);

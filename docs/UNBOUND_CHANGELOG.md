@@ -1,5 +1,10 @@
 # UNBOUND changelog
 
+## 0.6.4-dev (2026-12-18), test version
+- Fixed: trying to swap to a partner in hospital left the player unable to move until the time was up. The swap waited for a
+  "ready" that UNBOUND held back. Now the game hears that the partner is busy, which should make it give up at once. If a
+  swap starts all the same, the stay ends early, so nobody gets stuck.
+
 ## 0.6.3-dev (2026-12-18), first public test version
 - New (requested): a killed partner looks dead and takes the game's gore. A
   double in the same clothes is made hidden at the player's first hit; when the partner goes down it takes their place and

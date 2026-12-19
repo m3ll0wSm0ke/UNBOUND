@@ -6,32 +6,44 @@ namespace unbound {
 namespace {
 struct Context { uint64_t *args, *ret; int32_t argc, retc; };  // what a native's handler is given (ViceHook, core.h)
 typedef void (*Handler)(Context*);
-constexpr int kCount = 8, kState = 5, kSwap = 7;
+constexpr int kCount = 9, kState = 5, kSwap = 7, kBusy = 8;
 // The handlers scripts learn of a death through, with their addresses in build 1.0.2.1 (ViceHook's native table).
 constexpr struct { const char* name; uint32_t rva; } kAsk[kCount] = {
     {"IS_ENTITY_DEAD", 0x3C0DDB0}, {"IS_PED_DEAD_OR_DYING", 0x4BD0030}, {"IS_PED_FATALLY_INJURED", 0x4BD0580},
     {"IS_PED_DYING", 0x4BD0200}, {"IS_PERSISTENT_CHARACTER_DEAD", 0x4BD1E10}, {"GET_PED_HEALTH_STATE", 0x4BCCC30},
-    {"IS_PED_INCAPACITATED", 0x3CD4730}, {"IS_PROTAGONIST_PED_READY_FOR_SWITCH", 0x4503560}};
+    {"IS_PED_INCAPACITATED", 0x3CD4730}, {"IS_PROTAGONIST_PED_READY_FOR_SWITCH", 0x4503560},
+    {"IS_IN_USE_STORY_CHARACTER", 0x4502DA0}};
 Handler g_original[kCount];
 std::atomic<uint32_t> g_told[kCount];
-std::atomic<bool> g_on{false}, g_noSwap{false};
+std::atomic<bool> g_on{false}, g_noSwap{false}, g_swapAsked{false};
+std::atomic<uint32_t> g_lead{0};
 std::atomic<uint64_t> g_who[4];  // the partner's ped and character, two cells each
 uint64_t g_base, g_end;
 
 void answer(int i, Context* c, uint64_t caller) {
     g_original[i](c);
     if (!g_on.load(std::memory_order_acquire) || caller < g_base || caller >= g_end) return;  // plugins hear the truth
-    if (!c || !c->args || !c->ret || c->argc < 2) return;
+    if (!c || !c->args || !c->ret || c->argc < 1) return;
+    if (i == kBusy) {  // the swap gives up at once when the other lead is busy
+        if (!g_noSwap || (uint32_t)c->args[0] != g_lead) return;
+        c->ret[0] = 1;
+        g_told[i]++;
+        return;
+    }
+    if (c->argc < 2) return;
     const uint64_t a = c->args[0], b = c->args[1];
     if (!a || !((a == g_who[0] && b == g_who[1]) || (a == g_who[2] && b == g_who[3]))) return;
+    if (i == kSwap) {  // a swap is under way and holds the player until this is true: never say no, end the stay instead
+        if (g_noSwap) g_swapAsked = true;
+        return;
+    }
     const uint32_t v = (uint32_t)c->ret[0];
-    if (i == kSwap && !g_noSwap) return;
     if (i == kState ? v < 3 || v > 6 : !(v & 0xFF)) return;  // health state: 3 dying, 6 dead
     c->ret[0] = 0;
     g_told[i]++;
 }
 template <int I> void hook(Context* c) { answer(I, c, (uint64_t)_ReturnAddress()); }
-const Handler kHooks[kCount] = {hook<0>, hook<1>, hook<2>, hook<3>, hook<4>, hook<5>, hook<6>, hook<7>};
+const Handler kHooks[kCount] = {hook<0>, hook<1>, hook<2>, hook<3>, hook<4>, hook<5>, hook<6>, hook<7>, hook<8>};
 
 // What the scripts do about a death, for the log: whose it was, and which call ends the game.
 constexpr struct { uint64_t id; const char* name; } kWatch[] = {
@@ -91,7 +103,7 @@ void PartnerCover::tick(bool on) {
     for (int i = 0; i < kCount; i++)
         if (const uint32_t t = g_told[i].exchange(0); t && lines_ < 400) {
             static bool said[kCount];
-            if (!said[i]) { said[i] = true; lines_++; log_.info("cover: %s about the partner: told no (%u times so far)", kAsk[i].name, t); }
+            if (!said[i]) { said[i] = true; lines_++; log_.info("cover: %s about the partner: told %s (%u times so far)", kAsk[i].name, i == kBusy ? "yes" : "no", t); }
         }
     if (!ready_ || !on || !exists(me)) { g_on = false; return; }
     for (uint32_t lead : {0x072B3FF4u, 0xD058819Fu}) {  // player_jason, player_lucia
@@ -100,7 +112,7 @@ void PartnerCover::tick(bool on) {
         Entity ped = PERSCHAR::_GET_PERSCHAR_PED_INDEX(pc);
         if (ped == me) continue;
         if (!ped.valid() && pc == pc_) ped = ped_;  // the character has let go of the body: still the same one
-        if (!(pc == pc_) || !(ped == ped_)) { log_.info("cover: partner %08x, ped %llx", lead, ped.a); ped_ = ped; pc_ = pc; lead_ = lead; }
+        if (!(pc == pc_) || !(ped == ped_)) { log_.info("cover: partner %08x, ped %llx", lead, ped.a); ped_ = ped; pc_ = pc; lead_ = lead; g_lead = lead; }
         if (!g_on || g_who[0] != ped.a || g_who[2] != pc.a) cover(ped, pc);
         return;
     }
@@ -115,7 +127,8 @@ void PartnerCover::leave(bool revive) {
     }
     g_on = false;
 }
-void PartnerCover::noSwap(bool on) { g_noSwap = on; }
+void PartnerCover::noSwap(bool on) { g_noSwap = on; if (!on) g_swapAsked = false; }
+bool PartnerCover::swapAsked() { return g_swapAsked.exchange(false); }
 void PartnerCover::restore(const char* why) {
     g_on = false;
     if (ready_) log_.info("cover: off: %s", why);

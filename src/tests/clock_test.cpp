@@ -117,7 +117,7 @@ int main() {
     g_img = (uint8_t*)VirtualAlloc(nullptr, kSize, MEM_RESERVE, PAGE_EXECUTE_READWRITE);
     VirtualAlloc(g_img + 0x1000, 0x1000, MEM_COMMIT, PAGE_EXECUTE_READWRITE);
     memcpy(g_img + 0x1000, "\x48\x83\xEC\x28\xFF\xD2\x48\x83\xC4\x28\xC3", 11);
-    for (u64 r : {0x3C0DDB0, 0x4BD0030, 0x4BD0580, 0x4BD0200, 0x4BD1E10, 0x4BCCC30, 0x3CD4730, 0x4503560}) VirtualAlloc(g_img + r, 64, MEM_COMMIT, PAGE_EXECUTE_READWRITE);
+    for (u64 r : {0x3C0DDB0, 0x4BD0030, 0x4BD0580, 0x4BD0200, 0x4BD1E10, 0x4BCCC30, 0x3CD4730, 0x4503560, 0x4502DA0}) VirtualAlloc(g_img + r, 64, MEM_COMMIT, PAGE_EXECUTE_READWRITE);
     uint8_t* code = g_img + 0x7CD4B0;
     VirtualAlloc(code, 64, MEM_COMMIT, PAGE_EXECUTE_READWRITE);
     memcpy(code, "\x48\x8B\x05\0\0\0\0\x48\x89\x1E\x48\x8D\x88\xFF\xFF\x1F\x00\x48\x39\xD8\x0F\x96\xC0\x48\x39\xD9\x0F\x93\xC1\x20\xC1\x80\xF9\x01\x75\0\x48\x2B\x35\0\0\0\0", 43);
@@ -167,7 +167,7 @@ int main() {
     }
     PartnerCover p(log);
     p.start(nullptr);
-    CHECK(g_hooks.size() == 8);
+    CHECK(g_hooks.size() == 9);
     const u64 dead = 0x3C0DDB0, pc = 0x4BD1E10, state = 0x4BCCC30;
     p.tick(true); g_dead = true;
     CHECK(!ask(dead, 2) && !ask(pc, 1002) && !ask(state, 2) && ask(dead, 1));  // Lucia's death is hidden, Jason's never
@@ -222,7 +222,11 @@ int main() {
     CHECK(h.away() && g_made == 4 && g_state == 3); h.leave("x"); g_car = false;  // in a vehicle: knocked out
     g_naked = true; h.tick(true, lucia, 0xD058819F, 26, 3, n += 60000); g_hp = 5; h.tick(true, lucia, 0xD058819F, 27, 3, n += 250);
     CHECK(h.away() && g_made == 5 && g_deleted == 5 && g_state == 3); h.leave("x"); CHECK(back() && !g_outfits);
-    p.tick(true); g_dead = true; CHECK(ask(0x4503560, 2) == 1); PartnerCover::noSwap(true); CHECK(!ask(0x4503560, 2) && ask(0x4503560, 1));
+    p.tick(true); g_dead = true; CHECK(ask(0x4503560, 2) == 1); CHECK(!ask(0x4502DA0, 0xD058819F) && !PartnerCover::swapAsked());
+    PartnerCover::noSwap(true); CHECK(ask(0x4502DA0, 0xD058819F) == 1 && !ask(0x4502DA0, 0x072B3FF4) && !PartnerCover::swapAsked());
+    CHECK(ask(0x4503560, 1) && !PartnerCover::swapAsked());
+    CHECK(ask(0x4503560, 2) == 1 && PartnerCover::swapAsked() && !PartnerCover::swapAsked());  // never "no"
+    ask(0x4503560, 2); PartnerCover::noSwap(false); CHECK(!PartnerCover::swapAsked() && !ask(0x4502DA0, 0xD058819F));
     printf("clock: %d checks, %d failed\n", g_run, g_fail);
     return g_fail != 0;
 }

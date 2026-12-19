@@ -15,7 +15,8 @@ public:
     void restore(const char* why);
     const Entity& partner() const { return ped_; }
     uint32_t character() const { return lead_; }
-    static void noSwap(bool on);  // scripts that ask whether the partner can be swapped to hear "no"
+    static void noSwap(bool on);  // the swap hears that the partner is busy
+    static bool swapAsked();      // a swap began all the same
     static void watched(uint64_t id, const uint64_t* args, int argc, const uint64_t* ret);
 private:
     Logger& log_;
