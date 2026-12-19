@@ -17,7 +17,7 @@
 #include "weapons.h"
 #include <memory>
 using namespace unbound;
-static constexpr const char* kVersion = "0.6.9-dev";
+static constexpr const char* kVersion = "0.6.10-dev";
 static constexpr uint32_t kGameBuild = 1794606036;  // Xbox Series 1.0.2.1
 static constexpr uint32_t kMinHook = 0x001100;      // 0.17.0 (0xMMmmpp)
 static HMODULE g_module;
@@ -199,7 +199,7 @@ static void scriptMain() {
     unloadHandlerRegister(g_module, onUnload);
     applyConfig();
     g_log.info("ready");
-    showNotification("UNBOUND 0.6.9-dev loaded");
+    showNotification("UNBOUND 0.6.10-dev loaded");
     bool wasFree = false;
     Story story_ = Story::Unknown;
     Entity player;

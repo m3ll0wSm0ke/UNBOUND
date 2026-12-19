@@ -21,6 +21,9 @@ private:
     struct Road { Vector3 at; float heading = 0; };
     void remember(unsigned long long now);  // roads passed by: the game does not always find one later
     bool start(bool late);
+    void stretcher();             // made and pushed by the second medic
+    void aboard(float y);         // the stretcher on the floor of the ambulance, Y along it
+    void walk(int k);             // medic K to the next point of their way round the ambulance
     void putDown();               // the body, if it is being carried
     void drive();                 // to the nearest hospital
     void letGo(const char* why);  // they become ordinary people again
@@ -28,7 +31,11 @@ private:
     Logger& log_;
     std::vector<Road> roads_;
     unsigned long long lookAt_ = 0;
-    Entity body_, car_, medics_[2];
+    Entity body_, car_, medics_[2], bed_;
+    std::vector<Vector3> path_[2];  // points beside and behind the ambulance, seen from it
+    size_t leg_[2] = {};
+    unsigned long long legAt_[2] = {};
+    float bedLow_ = 0, bedTop_ = 0.9f, bedTurn_ = 0;
     Vector3 stop_;
     int health_[2] = {};
     bool walking_ = false, taken_ = false, carry_ = false, held_ = false;

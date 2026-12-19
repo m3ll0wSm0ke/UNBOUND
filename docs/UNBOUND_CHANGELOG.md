@@ -1,5 +1,13 @@
 # UNBOUND changelog
 
+## 0.6.10-dev (2026-12-18), test version
+From the owner's video of the ambulance in 0.6.8-dev. Not played yet.
+- Changed: the medics bring a stretcher (the game's own gurney). The body is laid on it, without weight so that it does not fold over.
+- Fixed: the medics walked to the front of the ambulance and stood there. They now go round it to the back doors, push the stretcher in
+  over two seconds, shut the doors and drive off.
+- Fixed: an ambulance that falls through ground that is not loaded yet is noticed and put on the road. It also starts closer by.
+- Changed: if a medic is attacked while the body is being loaded, the body stays gone instead of dropping out.
+
 ## 0.6.9-dev (2026-12-18), test version
 From the owner's run of 0.6.8-dev. The fixes have not been played yet.
 - Fixed: no limbs or head came off Jason or Lucia. The game's gore code skips characters with certain markers and asks once more

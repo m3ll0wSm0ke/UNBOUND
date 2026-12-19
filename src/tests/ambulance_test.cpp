@@ -15,10 +15,16 @@ static bool g_road, g_visible, g_refuse, g_siren, g_wander;
 static bool g_ground = false;
 static int g_doors, g_freed, g_deleted;
 static float g_speed;
+static u64 g_bed, g_bedOn;  // the stretcher, and what it is attached to
+static float g_bedY;
+static bool g_noBed, g_heavy = true;
+struct Step { u64 who; float x, y; };
+static std::vector<Step> g_way;  // where the medics were sent, seen from the ambulance
 static u64 g_on;  // what the body is attached to
 static u64 born(Vector3 p) { T t; t.x = p.x; t.y = p.y; g_w[++g_next] = t; return g_next; }
 VH_API BOOL spawnVehicle(uint64_t, Vector3 p, float, Vehicle* o) { o->a = g_car = born(p); o->b = 5; return TRUE; }
 VH_API BOOL spawnPed(uint64_t, Vector3 p, float, Ped* o) { if (g_refuse) return FALSE; o->a = born(p); o->b = 5; return TRUE; }
+VH_API BOOL spawnObject(uint64_t m, Vector3 p, Object* o) { CHECK(m == 0x69A90EE1885248A2ull); if (g_noBed) return FALSE; o->a = g_bed = born(p); o->b = 5; return TRUE; }
 VH_API void nativeInit(u64 id) { g_id = id; g_a.clear(); }
 VH_API void nativePush64(u64 c) { g_a.push_back(c); }
 VH_API u64* nativeCall() {
@@ -51,11 +57,16 @@ VH_API u64* nativeCall() {
     case 0x9268240B607556B2ull: t->blocked = (g_a[2] & 0xFF) != 0; break;
     case 0x1B9107B9A2DDFF65ull: g_siren = true; break;
     case 0x14F2E77D95F8EDBAull: CHECK(g_a[2] == 2 || g_a[2] == g_car); t->walks = true; break;
-    case 0x54F86920946442C7ull: g_on = g_a[2]; break;
-    case 0x4071352C9B321629ull: g_on = 0; break;
+    case 0x54F86920946442C7ull: if (a == 2) g_on = g_a[2]; else { CHECK(a == g_bed); g_bedOn = g_a[2]; memcpy(&g_bedY, (char*)&g_a[5] + 4, 4); } break;
+    case 0x5EF7C058F31248D7ull: g_heavy = (g_a[2] & 0xFF) != 0; break;
+    case 0x40A63F48119529C5ull: g_ret[0] = g_on != 0; break;
+    case 0x2FAB58182347222Aull: ((float*)g_a[2])[1] = 2.f; ((float*)g_a[2])[0] = 0.7f; ((float*)g_a[2])[2] = 1.f; break;
+    case 0x78DD3D9C6CE6EBD9ull: g_w.erase(*(u64*)a); g_bed = 0; break;
+    case 0xD3651963B68394E5ull: { float w[2]; memcpy(w, &g_a[2], 8); w[0] -= t->x; w[1] -= t->y; memcpy(g_ret, w, 8); break; }
+    case 0x4071352C9B321629ull: if (a == 2) g_on = 0; else g_bedOn = 0; break;
     case 0x6B68FAC1EAB5C3ADull: g_ret[0] = g_on == g_a[2]; break;
-    case 0x4F1ED7B7E7660CD7ull: { float y; memcpy(&y, (char*)&g_a[2] + 4, 4); y += t->y; memcpy(g_ret, &t->x, 4); memcpy((char*)g_ret + 4, &y, 4); break; }
-    case 0xB0E190742894A84Bull: t->x = g_w[g_car].x; t->y = g_w[g_car].y - 4.5f; break;
+    case 0x4F1ED7B7E7660CD7ull: { float w[2]; memcpy(w, &g_a[2], 8); const float x = w[0] + t->x, y = w[1] + t->y; memcpy(g_ret, &x, 4); memcpy((char*)g_ret + 4, &y, 4); break; }
+    case 0xB0E190742894A84Bull: memcpy(&t->x, &g_a[2], 4); memcpy(&t->y, &g_a[3], 4); g_way.push_back({a, t->x - g_w[g_car].x, t->y - g_w[g_car].y}); break;
     case 0x5ACC207E04945AEFull: memcpy(g_ret, &g_speed, 4); break;
     case 0x5B98DBEDAAF31C6Dull: g_doors++; break;
     case 0xE02F15F695C3DB46ull: g_doors--; break;
@@ -89,16 +100,26 @@ int main() {
     run(500); CHECK(g_wander && !g_doors);
     g_visible = true; g_w[g_car].x = 150; run(1000); CHECK(!g_deleted);
     g_visible = false; run(250); CHECK(g_deleted == 3 && g_w.size() == 1);
-    // Carried: in a medic's arms, then in the back, doors shut, and only then gone.
-    auto fetch = [&] { world(); g_on = 0; a.call(body(), t, true); run(9000); crew.clear(); a.crew(crew); g_w[g_car].x = 5; run(250);
+    // Laid on the stretcher, round the ambulance, in at the back, doors shut, and only then gone.
+    auto fetch = [&] { world(); g_on = g_bedOn = 0; g_way.clear(); a.call(body(), t, true); run(9000); crew.clear(); a.crew(crew); g_w[g_car].x = 5; run(500);
+        for (auto& m : crew) g_w[m.a].x = 30, g_w[m.a].y = 10;
+        run(250); CHECK(g_noBed || g_bedOn == crew[1].a);
         for (auto& m : crew) g_w[m.a].x = 1, g_w[m.a].y = 1;
-        run(7750); };
-    fetch(); CHECK(g_on == crew[1].a && a.working() && !a.taken() && g_doors == 2);
-    g_w[crew[1].a].x = 5; g_w[crew[1].a].y = 5; run(500); CHECK(g_on == g_car && g_doors == 2 && !a.taken());
-    run(1750); CHECK(!g_doors && !a.taken()); run(1500); CHECK(a.taken() && !a.working()); a.remove("x");
-    // Shot at or called off on the way: the body is put down.
-    fetch(); g_w[crew[0].a].hp = 100; run(250); CHECK(!g_on && !a.working() && !a.taken());
-    fetch(); a.remove("mission"); CHECK(!g_on && g_w.size() == 2);
+        run(7500); };
+    fetch(); CHECK(g_on == g_bed && g_bedOn == crew[1].a && !g_heavy && a.working() && !a.taken() && g_doors == 2 && g_way.empty());
+    for (auto& m : crew) g_w[m.a].x = 5, g_w[m.a].y = 15;  // in front of it
+    for (int i = 0; i < 40 && g_bedOn != g_car; i++) run(250);
+    CHECK(g_on == g_bed && g_bedOn == g_car && g_doors == 2 && !a.taken() && g_bedY < -4);
+    for (const Step& s : g_way) CHECK(std::fabs(s.x) > 1.6f || s.y < -5.f);  // never through it
+    CHECK(g_way.size() >= 6);
+    run(2250); CHECK(g_bedY > -2 && g_doors == 2); run(750); CHECK(!g_doors && !a.taken() && g_bed); run(1500); CHECK(a.taken() && !a.working() && !g_bed); a.remove("x");
+    // No stretcher: in the medic's arms. Shot at or called off on the way: the body is put down. Shot at while it is loaded: gone all the same.
+    g_noBed = true; fetch(); CHECK(g_on == crew[1].a && !g_heavy);
+    g_w[crew[0].a].hp = 60; run(250); CHECK(!g_on && g_heavy && !a.working() && !a.taken()); g_noBed = false;
+    fetch(); a.remove("mission"); CHECK(!g_on && !g_bed && g_heavy && g_w.size() == 2);
+    fetch(); for (auto& m : crew) g_w[m.a].x = 5, g_w[m.a].y = 4;
+    for (int i = 0; i < 80 && g_bedOn != g_car; i++) run(250);
+    g_w[crew[0].a].hp = 0; run(250); CHECK(!a.working() && a.taken() && !g_bed);
     // No road, or the game makes no medics: given up, the body is the caller's again.
     world(); g_road = false; a.call(body(), t); run(45000); CHECK(!a.working() && !a.taken() && g_w.size() == 2);
     // Every road in plain view: the farthest one. No road, but ground: it stands there, and the medics walk.

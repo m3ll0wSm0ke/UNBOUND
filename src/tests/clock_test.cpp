@@ -23,6 +23,7 @@ VH_API BOOL spawnPed(uint64_t, Vector3, float, Ped* out) {
     return TRUE;
 }
 VH_API BOOL spawnVehicle(uint64_t, Vector3, float, Vehicle*) { return FALSE; }
+VH_API BOOL spawnObject(uint64_t, Vector3, Object*) { return FALSE; }
 static int g_bone, g_shots, g_shotBone, g_handed; static bool g_takes = true, g_switching; static u64 g_down;  // DOWN: the input held
 VH_API uint32_t outfitSave(Ped) { g_outfits++; return 77; }
 VH_API void outfitRelease(uint32_t) { g_outfits--; }
