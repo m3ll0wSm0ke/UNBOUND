@@ -1,0 +1,57 @@
+# UNBOUND changelog
+
+## 0.6.3-dev (2026-12-18), first public test version
+- New (requested): a killed partner looks dead and takes the game's gore. A
+  double in the same clothes is made hidden at the player's first hit; when the partner goes down it takes their place and
+  really dies, with DisableHeadGore (245) and DisableLimbGore (246) off. The real partner is healed and hidden, and keeps
+  their limbs. The body goes once the player is 40 m away and not looking, or when the stay ends.
+- Without a double (in a vehicle, or the game refuses it) the partner is knocked out as in 0.6.2-dev.
+- Limbs coming off to bullets needs the separate mod Full-Body Dismemberment; not a dependency.
+
+## 0.6.2-dev (2026-12-18), installed for testing, not released
+- New (requested): the partner is knocked out instead of killed, is taken to hospital, and swapping is off until they
+  have healed (`hospital.cpp`; 3 minutes, "Time in hospital" in the menu, `hospital_minutes`). The game's own "cannot die"
+  lock stays on them, so the scripts' death sequence should never start. A mission, a load or the off switch ends the stay at
+  once. The body is only hidden; nothing is written to the save. With the setting off, the partner can die as before.
+- Changed: finding the story. The story program's address is taken from the running script, not assumed. When it still is not
+  found, the slow check runs every two minutes or when a mission flag changes (was every 15 s), and the log says what is missing.
+
+## 0.6.1-dev (2026-12-18), installed for testing, not released
+- Fixed: the stutter UNBOUND caused. Asking ViceHook whether a mission runs froze the game for about 0.24 s, once a second.
+  A thread of our own now finds the story (`clock.cpp`) and the game's thread reads one byte.
+- Fixed: story characters were never seen. ViceHook's list of all people fails in this build; the game's own list of people
+  nearby is used (`nearby.h`). So deaths were never recorded before this version.
+- New, cause not proven yet: no WASTED screen when the partner dies (`cover.cpp`, setting `partner_no_wasted`). In free roam,
+  the game's scripts hear that the dead partner is alive. A dead partner is revived when a mission starts. The log shows
+  which script calls come with a death.
+
+## 0.6.0-dev (2026-12-18), installed for testing, not released
+- New: the engine level (`engine.cpp`), 49 hooks on the game's own weapon, area, aim, friend and damage checks. Adapted from
+  Classic Mode of BBC Mods (GPL-3.0). Only in free roam. UNBOUND itself is GPL-3.0-or-later from this version on.
+- Someone's protection is lifted only when the player goes for them, and given back after 10 seconds without an attack,
+  in missions, and when switched off.
+- The partner can stay in the player's group: "Standard" is the default now. "Maximum" adds the older script method.
+- Two more script flags that block weapons (580, 650) are handled.
+- `engine_level=0` in `UNBOUND.ini` leaves the engine alone, in case the game does not start.
+
+## 0.5.0-dev (2026-12-18), installed for testing, not released
+- New: weapons in restricted places, protected story characters can die, first version of mission recovery, records of
+  attacks and deaths, NPC inspector with copies. Each has its own switch.
+- Everything is on from the start, and choices are saved.
+- Companion unlock: also the player's targeting and interaction lists and the targetability setting.
+- "Report: why can't I use a weapon here?" writes the state of the player to the log.
+
+## 0.4.0-dev (2026-12-18), installed for testing, not released
+- Companion unlock rebuilt around named flags and the ally interaction mode. Modes: Off, Standard, Maximum.
+- Logs the game's own friend test before and after, and what the player's attacks do. Button that takes 10 health.
+- 0.3.1-dev was installed for a short while and never run.
+
+## 0.3.0-dev (2026-12-18), installed for testing, not released
+- Trial: unlock attacks on the companion lead (Jason or Lucia) in three levels. Off at every start, off in missions, original values put back.
+
+## 0.2.0-dev (2026-12-18), not installed, not released
+- Core framework (Milestone 2): compatibility gate, settings file, menu page, log, versioned state file with checksum and three backups.
+- No gameplay features. The plugin calls no game natives.
+
+## Probe 0.1.0 (2026-12-18), installed for the audit
+- Read-only recorder. Not part of the mod.

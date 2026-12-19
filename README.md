@@ -1,0 +1,88 @@
+# UNBOUND
+
+A story mode mod for GTA VI on PC, by m3ll0w.
+
+> **This is a test version (0.6.3-dev).** It is still being built. The newest parts (the partner's body and gore, the
+> hospital, the WASTED fix and the second stutter fix) pass the offline tests but have **not been played in the game yet**.
+> Expect bugs, and back up your saves first.
+
+## What it does
+
+The game protects many characters and takes your weapons away in many places. UNBOUND lifts those limits while you are in
+free roam. During missions it steps back, so the story plays the way the game wants. Everything is on from the start, and
+everything can be switched off in game.
+
+| Feature | What you get | Tested in the game? |
+|---|---|---|
+| Attack your partner | As Jason you can shoot and kill Lucia, and the other way round | Killing Lucia as Jason worked |
+| Hospital | Your partner drops dead in front of you, without the WASTED screen. The real one is in hospital for 3 minutes (1, 3, 5 or 10). You can't swap to them until they are healed | Not yet |
+| Gore on your partner | The body takes the game's gore, so you can shoot parts off | Not yet |
+| Weapons everywhere | Keep, fire and swing your weapons in places where the game takes them away | Not yet |
+| Story characters can die | Protected story characters can be hurt and killed in free roam | Not yet |
+| Story protection | If a mission asks for someone you killed, UNBOUND tries to bring that one character back. It never skips missions or changes story progress | Not yet |
+| NPC inspector | Choose a person and inspect, freeze, copy, scare or anger them | Not yet |
+
+Good to know:
+- Bullets take off arms and legs only if you also have the separate mod **Full-Body Dismemberment**. Without it, the game
+  itself only lets bullets take off heads. UNBOUND works without it.
+- Parts come off once your partner is down, not while they still stand. In a vehicle they are knocked out, without gore.
+- UNBOUND has its own memory file and does not write into your game saves. But the game saves by itself, and what you do in
+  the game can end up in those saves. Keep a manual save from before you start.
+
+## What you need
+
+- GTA VI running on PC, game build **1.0.2.1**. On any other build UNBOUND stays off and tells you so.
+- A launcher that loads mods from a mods folder. Only tested with Larp More Better 0.7.0-hotfix2.
+- ViceHook 0.17.0 or newer, and ViceMenu for the in-game settings. Both are in the download.
+
+No game files are included.
+
+## Install
+
+1. Download `UNBOUND-0.6.3-dev.zip` from [Releases](https://github.com/m3ll0wSm0ke/UNBOUND/releases) and unpack it.
+2. Close the game and back up your saves.
+3. Open your launcher's mods folder. In Larp More Better it is `bin\mods` inside the launcher's folder.
+4. Copy `UNBOUND.asi` from the download's `mods` folder into it.
+5. Copy `ViceHook.dll` and `ViceMenu.asi` too, but **only if you don't have them yet or yours are older than 0.17.0**. Never
+   replace newer ones.
+6. Start the game and load your story. A message says "UNBOUND 0.6.3-dev loaded".
+
+## Settings
+
+Press **F4** (controller: RB + d-pad right) to open ViceMenu, then **Plugins > UNBOUND**.
+You can also edit `UNBOUND\UNBOUND.ini` in the mods folder. It is made the first time you play.
+
+## Update
+
+Close the game and replace `UNBOUND.asi`. Your settings stay.
+
+## Remove
+
+Close the game, then delete `UNBOUND.asi` and the `UNBOUND` folder. Leave ViceHook and ViceMenu if other mods use them.
+
+## Something went wrong?
+
+- **No message at the start:** `UNBOUND.asi` and `ViceHook.dll` must be in the same mods folder, the one your launcher uses.
+- **"UNBOUND is off":** the message says why, usually the game build.
+- **The game doesn't start or crashes:** set `engine_level=0` in `UNBOUND\UNBOUND.ini`. If that file isn't there, remove
+  `UNBOUND.asi`.
+- **Anything else:** say what you were doing, and send `UNBOUND\logs\unbound.log`.
+
+Story mode only. Do not use it in multiplayer.
+
+## Building it yourself
+
+You need Windows and the Visual Studio 2022 Build Tools (C++), in the default folder. Run `build_unbound.cmd`. It runs the
+offline tests first, stops if one fails, and then makes `build\unbound\UNBOUND.asi`.
+
+## Licence and credits
+
+UNBOUND is free software under the GNU GPL, version 3 or later: see `LICENSE`. The source code is at
+https://github.com/m3ll0wSm0ke/UNBOUND
+
+- The engine part is adapted from **Classic Mode** of [BBC Mods](https://github.com/fxceless/bbc-mods) by fxceless
+  (GPL-3.0-or-later).
+- **ViceHook** and **ViceMenu** by [0x000NULL](https://github.com/0x000NULL/vicehook) (MIT).
+- Native names from the GTA VI NativeDB of ScriptHook VI (CC BY 4.0).
+
+Details are in `THIRD_PARTY.md`. Not affiliated with Rockstar Games or Take-Two.

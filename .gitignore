@@ -1,0 +1,13 @@
+# Only what is listed here is ever published.
+/*
+!/.gitignore
+!/README.md
+!/LICENSE
+!/THIRD_PARTY.md
+!/build_unbound.cmd
+!/src/
+!/sdk/
+!/docs/
+/docs/*
+!/docs/UNBOUND_CHANGELOG.md
+!/docs/UNBOUND_ARCHITECTURE.md
