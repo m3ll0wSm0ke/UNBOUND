@@ -1,5 +1,12 @@
 # UNBOUND changelog
 
+## 0.6.8-dev (2026-12-18), test version
+Not played yet.
+- New: a medic picks up the dead partner, carries the body to the ambulance and lays it in the back; the doors shut and it drives
+  towards the nearest hospital. It is the same body, so lost limbs stay lost. There is no lifting animation: the body is attached.
+- Changed: an ambulance that drives the wrong way is put on the spot after 10 seconds instead of 45, if nobody is looking.
+- Changed: 42 more story people whose job or family role shows they are adults can be killed. Children stay protected.
+
 ## 0.6.7-dev (2026-12-18), test version
 From the owner's run of 0.6.6-dev. The fixes have not been played yet.
 - Worked in 0.6.6-dev: when a swap to a partner in hospital got through, control was handed back every time.

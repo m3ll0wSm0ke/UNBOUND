@@ -15,6 +15,7 @@ static bool g_road, g_visible, g_refuse, g_siren, g_wander;
 static bool g_ground = false;
 static int g_doors, g_freed, g_deleted;
 static float g_speed;
+static u64 g_on;  // what the body is attached to
 static u64 born(Vector3 p) { T t; t.x = p.x; t.y = p.y; g_w[++g_next] = t; return g_next; }
 VH_API BOOL spawnVehicle(uint64_t, Vector3 p, float, Vehicle* o) { o->a = g_car = born(p); o->b = 5; return TRUE; }
 VH_API BOOL spawnPed(uint64_t, Vector3 p, float, Ped* o) { if (g_refuse) return FALSE; o->a = born(p); o->b = 5; return TRUE; }
@@ -49,12 +50,17 @@ VH_API u64* nativeCall() {
     case 0x5B6F41FD2C24319Eull: t->seated = false; break;
     case 0x9268240B607556B2ull: t->blocked = (g_a[2] & 0xFF) != 0; break;
     case 0x1B9107B9A2DDFF65ull: g_siren = true; break;
-    case 0x14F2E77D95F8EDBAull: CHECK(g_a[2] == 2); t->walks = true; break;
+    case 0x14F2E77D95F8EDBAull: CHECK(g_a[2] == 2 || g_a[2] == g_car); t->walks = true; break;
+    case 0x54F86920946442C7ull: g_on = g_a[2]; break;
+    case 0x4071352C9B321629ull: g_on = 0; break;
+    case 0x6B68FAC1EAB5C3ADull: g_ret[0] = g_on == g_a[2]; break;
+    case 0x4F1ED7B7E7660CD7ull: { float y; memcpy(&y, (char*)&g_a[2] + 4, 4); y += t->y; memcpy(g_ret, &t->x, 4); memcpy((char*)g_ret + 4, &y, 4); break; }
+    case 0xB0E190742894A84Bull: t->x = g_w[g_car].x; t->y = g_w[g_car].y - 4.5f; break;
     case 0x5ACC207E04945AEFull: memcpy(g_ret, &g_speed, 4); break;
     case 0x5B98DBEDAAF31C6Dull: g_doors++; break;
     case 0xE02F15F695C3DB46ull: g_doors--; break;
     case 0x62CC82FFB7FEBD6Aull: g_wander = true; break;
-    case 0x9A6288581D5D55D0ull: CHECK(t->seated && g_a[2] == g_car); break;
+    case 0x9A6288581D5D55D0ull: if (g_a[0] != 2) CHECK(t->seated && g_a[2] == g_car); break;
     case 0xC9AB631CDA6A22BDull: case 0xBE729DC69D64058Bull: g_freed++; break;
     case 0x066C9A3A33F10EBFull: case 0x73B58F071DF56F62ull: g_deleted++; g_w.erase(*(u64*)a); break;
     }
@@ -83,6 +89,16 @@ int main() {
     run(500); CHECK(g_wander && !g_doors);
     g_visible = true; g_w[g_car].x = 150; run(1000); CHECK(!g_deleted);
     g_visible = false; run(250); CHECK(g_deleted == 3 && g_w.size() == 1);
+    // Carried: in a medic's arms, then in the back, doors shut, and only then gone.
+    auto fetch = [&] { world(); g_on = 0; a.call(body(), t, true); run(9000); crew.clear(); a.crew(crew); g_w[g_car].x = 5; run(250);
+        for (auto& m : crew) g_w[m.a].x = 1, g_w[m.a].y = 1;
+        run(7750); };
+    fetch(); CHECK(g_on == crew[1].a && a.working() && !a.taken() && g_doors == 2);
+    g_w[crew[1].a].x = 5; g_w[crew[1].a].y = 5; run(500); CHECK(g_on == g_car && g_doors == 2 && !a.taken());
+    run(1750); CHECK(!g_doors && !a.taken()); run(1500); CHECK(a.taken() && !a.working()); a.remove("x");
+    // Shot at or called off on the way: the body is put down.
+    fetch(); g_w[crew[0].a].hp = 100; run(250); CHECK(!g_on && !a.working() && !a.taken());
+    fetch(); a.remove("mission"); CHECK(!g_on && g_w.size() == 2);
     // No road, or the game makes no medics: given up, the body is the caller's again.
     world(); g_road = false; a.call(body(), t); run(45000); CHECK(!a.working() && !a.taken() && g_w.size() == 2);
     // Every road in plain view: the farthest one. No road, but ground: it stands there, and the medics walk.

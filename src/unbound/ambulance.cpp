@@ -6,6 +6,8 @@ namespace {
 constexpr uint64_t kCar = 0x3B0670BEA7102573ull;  // "ambulance"
 constexpr uint64_t kMedic[2] = {0x903978ED51A7B94Aull, 0x6134999300302880ull};  // s_m_x_aa_emt_00, s_f_x_aa_emt_00
 constexpr Hash kRush = 786468;  // goes round traffic and through red lights: GTA V's number, used in this game by Kerosene
+// Hospitals by map position, from "GTA VI Landmarks Data" (CC BY 4.0, gtadb.org); approximate, the road nearby is used.
+constexpr float kHospitals[][2] = {{-2958.1f, 4498.4f}, {-1418.f, 2873.2f}, {-6876.5f, -123.4f}, {-2004.1f, -5189.8f}, {1036.6f, 2105.6f}, {-1176.5f, 1070.5f}};
 bool yes(BOOL b) { return (b & 0xFF) != 0; }
 bool exists(const Entity& e) { return e.valid() && yes(ENTITY::DOES_ENTITY_EXIST(e)); }
 Vector3 where(const Entity& e) { return ENTITY::GET_ENTITY_COORDS(e, FALSE); }
@@ -29,14 +31,16 @@ void erase(Entity& e, bool car) {
 }
 }  // namespace
 void Ambulance::go(Step s, unsigned long long now) {
-    static const char* const kNames[] = {"done", "called", "on its way", "there, the medics walk", "the medics tend", "loaded, getting in", "driving off"};
+    static const char* const kNames[] = {"done", "called", "on its way", "there, the medics walk", "the medics tend", "a medic carries the body", "the body is in the back", "loaded, getting in", "driving off"};
     step_ = s;
     at_ = now;
     log_.info("ambulance: %s", kNames[s]);
 }
-void Ambulance::call(const Entity& body, unsigned long long now) {
+void Ambulance::call(const Entity& body, unsigned long long now, bool carry) {
     remove("called again");
     body_ = body;
+    carry_ = carry;
+    first_ = 0;
     next_ = now + 8000;
     go(Called, now);
 }
@@ -115,7 +119,25 @@ bool Ambulance::hurt() const {
         if (!exists(medics_[k]) || yes(ENTITY::IS_ENTITY_DEAD(medics_[k])) || ENTITY::GET_ENTITY_HEALTH(medics_[k]) < health_[k]) return true;
     return false;
 }
+void Ambulance::putDown() {
+    if (held_ && exists(body_)) ENTITY::DETACH_ENTITY(body_, TRUE, TRUE);
+    held_ = false;
+}
+void Ambulance::drive() {
+    const Vector3 from = where(car_);
+    Vector3 to = from, at;
+    float best = 1e12f, h;
+    for (const auto& k : kHospitals) {
+        const float d = (k[0] - from.x) * (k[0] - from.x) + (k[1] - from.y) * (k[1] - from.y);
+        if (d < best) { best = d; to.x = k[0]; to.y = k[1]; }
+    }
+    if (road(to, &at, &h) && std::hypot(at.x - to.x, at.y - to.y) < 300.f) {
+        log_.info("ambulance: to the hospital, %.0f m", std::sqrt(best));
+        TASK::TASK_VEHICLE_DRIVE_TO_COORD(medics_[0], car_, at, 20.f, 1, 0, (int)kRush, 6.f, -1.f);
+    } else TASK::TASK_VEHICLE_DRIVE_WANDER(medics_[0], car_, 20.f, kRush, FALSE);
+}
 void Ambulance::letGo(const char* why) {
+    putDown();
     for (Entity& m : medics_) {
         if (exists(m)) {
             PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS(m, FALSE);
@@ -134,6 +156,7 @@ void Ambulance::letGo(const char* why) {
 }
 void Ambulance::remove(const char* why) {
     if (step_ != Idle) log_.info("ambulance: removed at step %d: %s", step_, why);
+    putDown();
     for (Entity& m : medics_) erase(m, false);
     erase(car_, true);
     body_ = Entity{};
@@ -158,6 +181,7 @@ void Ambulance::tick(unsigned long long now) {
     switch (step_) {
     case Driving: {
         const float left = apart(car, stop_);
+        if (first_ == 0) first_ = left;
         if (left < 12.f || (left < 35.f && t > 5000 && ENTITY::GET_ENTITY_SPEED(car_) < 0.5f)) {
             VEHICLE::SET_VEHICLE_HAS_MUTED_SIRENS(car_, TRUE);  // the lights stay on
             for (int d : {2, 3}) VEHICLE::SET_VEHICLE_DOOR_OPEN(car_, d, FALSE, FALSE);  // at the back
@@ -166,7 +190,7 @@ void Ambulance::tick(unsigned long long now) {
             return go(Walking, now);
         }
         if (t > 90000) return letGo("never got there");
-        if (t > 45000 && !seen && !yes(CAM::IS_SPHERE_VISIBLE(stop_, 5.f))) {
+        if ((t > 45000 || (t > 10000 && left > first_ + 80.f)) && !seen && !yes(CAM::IS_SPHERE_VISIBLE(stop_, 5.f))) {
             log_.info("ambulance: stuck %.0f m away, put on the spot", left);
             ENTITY::SET_ENTITY_COORDS_NO_OFFSET(car_, stop_, FALSE, FALSE, FALSE, 0.f);
             VEHICLE::SET_VEHICLE_ON_GROUND_PROPERLY(car_, FALSE, 0, FALSE);
@@ -190,7 +214,46 @@ void Ambulance::tick(unsigned long long now) {
     }
     case Tending:
         if (t < 7000) return;
+        if (carry_) {
+            // Across the medic's arms. The same body, so that whatever it lost stays lost.
+            Vector3 hold, turn;
+            hold.y = 0.45f; hold.z = 0.2f; turn.y = 1.5708f;
+            ENTITY::ATTACH_ENTITY_TO_ENTITY(body_, medics_[1], 0, hold, turn, FALSE, FALSE, FALSE, FALSE, 2);
+            held_ = true;
+            walking_ = false;
+            log_.info("ambulance: the body is held %d", yes(ENTITY::IS_ENTITY_ATTACHED_TO_ENTITY(body_, medics_[1])));
+            for (const Entity& m : medics_) TASK::TASK_GO_TO_ENTITY(m, car_, -1, 4.f, 1.f);
+            return go(Carrying, now);
+        }
         taken_ = true;
+        body_ = Entity{};
+        for (int k = 0; k < 2; k++) TASK::TASK_ENTER_VEHICLE(medics_[k], car_, -1, k - 1, 1.f, 1);
+        return go(Boarding, now);
+    case Carrying: {
+        Vector3 back;
+        back.y = -4.5f;
+        back = ENTITY::GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS(car_, back);
+        const Vector3 m = where(medics_[1]);
+        if (!walking_ && (apart(m, car) < 8.f || t > 40000)) {
+            walking_ = true;
+            TASK::TASK_GO_STRAIGHT_TO_COORD(medics_[1], back.x, back.y, back.z, 1.f, Any(15000), 0, Any(0), 0.5f, 0.f, 0);
+            next_ = now + 12000;
+        }
+        if (std::hypot(m.x - back.x, m.y - back.y) > 1.8f && !(walking_ && now >= next_)) return;
+        Vector3 in, turn;
+        in.y = -1.6f; in.z = 0.6f; turn.x = -1.5708f;
+        ENTITY::DETACH_ENTITY(body_, FALSE, FALSE);
+        ENTITY::ATTACH_ENTITY_TO_ENTITY(body_, car_, 0, in, turn, FALSE, FALSE, FALSE, FALSE, 2);
+        return go(Loading, now);
+    }
+    case Loading:
+        if (t < 1500) return;
+        if (held_) {
+            for (int d : {2, 3}) VEHICLE::SET_VEHICLE_DOOR_SHUT(car_, d, FALSE);
+            held_ = false;
+        }
+        if (t < 3000) return;
+        taken_ = true;  // behind shut doors
         body_ = Entity{};
         for (int k = 0; k < 2; k++) TASK::TASK_ENTER_VEHICLE(medics_[k], car_, -1, k - 1, 1.f, 1);
         return go(Boarding, now);
@@ -202,9 +265,9 @@ void Ambulance::tick(unsigned long long now) {
             in = in && (sits || t > 25000);
         }
         if (!in) return;
-        for (int d : {2, 3}) VEHICLE::SET_VEHICLE_DOOR_SHUT(car_, d, FALSE);
+        if (!carry_) for (int d : {2, 3}) VEHICLE::SET_VEHICLE_DOOR_SHUT(car_, d, FALSE);
         VEHICLE::SET_VEHICLE_HAS_MUTED_SIRENS(car_, FALSE);
-        TASK::TASK_VEHICLE_DRIVE_WANDER(medics_[0], car_, 20.f, kRush, FALSE);
+        drive();
         return go(Leaving, now);
     }
     default: {

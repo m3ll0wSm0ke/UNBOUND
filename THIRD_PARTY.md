@@ -28,3 +28,6 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+- Hospital positions in `src/unbound/ambulance.cpp`: from "GTA VI Landmarks Data" by gtadb.org and contributors (https://map.gtadb.org),
+  CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/), by way of Kerosene; changed: only six x/y positions kept.

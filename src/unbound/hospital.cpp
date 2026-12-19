@@ -305,7 +305,7 @@ void PartnerHospital::tick(bool on, const Entity& partner, uint32_t character, u
     checked_ = gone_ = false;
     if (dieAsDouble(partner)) {
         gone_ = true;
-        if (wanted_) ambulance_.call(double_, now);
+        if (wanted_) ambulance_.call(double_, now, true);
         log_.info("hospital: the double dies in their place");
         return say("UNBOUND: %s is down. No swapping for %u:%02u.", now);
     }
