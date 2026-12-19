@@ -15,7 +15,7 @@ bool road(const Vector3& from, Vector3* at, float* heading) {
     if (!yes(PATHFIND::GET_CLOSEST_VEHICLE_NODE_WITH_HEADING(from, reinterpret_cast<Any>(p), reinterpret_cast<Any>(h), 1, 3.f, FALSE))) return false;
     if (!std::isfinite(p[0]) || !std::isfinite(p[1]) || !std::isfinite(p[2]) || !std::isfinite(h[0])) return false;
     at->x = p[0]; at->y = p[1]; at->z = p[2];
-    *heading = h[0];
+    *heading = std::fabs(h[0]) > 6.3f ? h[0] * 0.0174533f : h[0];  // the game's headings are radians
     return true;
 }
 void erase(Entity& e, bool car) {
@@ -40,41 +40,74 @@ void Ambulance::call(const Entity& body, unsigned long long now) {
     next_ = now + 8000;
     go(Called, now);
 }
-// A stretch of road out of sight, 50 to 200 metres away.
-bool Ambulance::start() {
+// Where it can start: a stretch of road out of sight, 50 to 250 metres away; else the farthest one in sight. LATE: if
+// there is no road at all, the ground close by, where it then simply stands.
+bool Ambulance::start(bool late) {
     const Vector3 b = where(body_), me = where(PLAYER::PLAYER_PED_ID());
-    float h;
-    if (!road(b, &stop_, &h) || apart(stop_, b) > 80.f) return false;
-    for (float r : {120.f, 80.f, 160.f})
-        for (int i = 0; i < 8; i++) {
+    Vector3 spot;
+    float h = 0, heading = 0, far_ = 0;
+    int roads = 0, seen = 0;
+    const bool near_ = road(b, &stop_, &h) && apart(stop_, b) <= 150.f;
+    const float gap = near_ ? apart(stop_, b) : -1.f;
+    bool found = false, parked = false;
+    for (float r : {120.f, 80.f, 160.f, 220.f})
+        for (int i = 0; i < 8 && near_ && !found; i++) {
             Vector3 p = b, at;
             p.x += r * std::cos(i * 0.7854f);
             p.y += r * std::sin(i * 0.7854f);
             if (!road(p, &at, &h)) continue;
-            const float d = apart(at, b);
-            if (d < 50.f || d > 200.f || apart(at, me) < 50.f || std::fabs(at.z - b.z) > 30.f || yes(CAM::IS_SPHERE_VISIBLE(at, 5.f))) continue;
-            at.z += 0.5f;
-            if (!spawnVehicle(kCar, at, h, &car_) || !car_.valid()) {
-                log_.info("ambulance: the game refused the vehicle");
-                next_ += 10000;
-                return false;
-            }
-            for (int k = 0; k < 2; k++) {
-                Vector3 side = at;
-                side.x += 3.f + k;
-                if (!spawnPed(kMedic[k], side, h, &medics_[k]) || !medics_[k].valid()) { log_.info("ambulance: the game refused medic %d", k); return false; }
-                PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS(medics_[k], TRUE);  // they do their work and nothing else
-                PED::SET_PED_INTO_VEHICLE(medics_[k], car_, k - 1);
-                health_[k] = ENTITY::GET_ENTITY_HEALTH(medics_[k]);
-            }
-            VEHICLE::SET_VEHICLE_ENGINE_ON(car_, TRUE, TRUE, FALSE);
-            VEHICLE::_0x1B9107B9A2DDFF65(car_, TRUE);  // the siren (ViceHook found it)
-            TASK::TASK_VEHICLE_DRIVE_TO_COORD(medics_[0], car_, stop_, 20.f, 1, 0, (int)kRush, 6.f, -1.f);
-            log_.info("ambulance: starts %.0f m away, the road is %.0f m from the body, driver seated %d", d, apart(stop_, b),
-                      yes(PED::IS_PED_IN_ANY_VEHICLE(medics_[0], FALSE, FALSE, FALSE)));
-            return true;
+            roads++;
+            const float d = apart(at, b), mine = apart(at, me);
+            if (d < 50.f || d > 250.f || mine < 50.f) continue;
+            const bool visible = yes(CAM::IS_SPHERE_VISIBLE(at, 5.f));
+            seen += visible;
+            if (visible && mine <= far_) continue;
+            spot = at;
+            heading = h;
+            far_ = mine;
+            found = !visible;
         }
-    return false;
+    if (far_ == 0 && late) {
+        for (int i = 0; i < 24 && !found; i++) {
+            const float r = 30.f + 8.f * (i / 8);
+            Vector3 at = b;
+            at.x += r * std::cos(i * 0.7854f);
+            at.y += r * std::sin(i * 0.7854f);
+            at.z += 4.f;
+            alignas(16) float z[4] = {}, normal[4] = {};
+            if (!yes(MISC::GET_GROUND_Z_AND_NORMAL_FOR_3D_COORD(at, reinterpret_cast<Any>(z), reinterpret_cast<Any>(normal)))) continue;
+            if (!std::isfinite(z[0]) || std::fabs(z[0] - b.z) > 4.f) continue;
+            at.z = z[0];
+            const bool visible = yes(CAM::IS_SPHERE_VISIBLE(at, 5.f));
+            if (visible && apart(at, me) <= far_) continue;
+            spot = at;
+            far_ = apart(at, me);
+            found = !visible;
+        }
+        parked = far_ > 0;
+    }
+    log_.info("ambulance: road %.0f m from the body (-1: none), %d of 32 places have one, %d of those in sight; start %.0f m from the player, parked %d",
+              gap, roads, seen, far_, parked);
+    if (far_ == 0) return false;
+    if (parked) stop_ = spot;
+    spot.z += 0.5f;
+    if (!spawnVehicle(kCar, spot, heading, &car_) || !car_.valid()) {
+        log_.info("ambulance: the game refused the vehicle");
+        next_ += 5000;
+        return false;
+    }
+    for (int k = 0; k < 2; k++) {
+        Vector3 side = spot;
+        side.x += 3.f + k;
+        if (!spawnPed(kMedic[k], side, heading, &medics_[k]) || !medics_[k].valid()) { log_.info("ambulance: the game refused medic %d", k); return false; }
+        PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS(medics_[k], TRUE);  // they do their work and nothing else
+        PED::SET_PED_INTO_VEHICLE(medics_[k], car_, k - 1);
+        health_[k] = ENTITY::GET_ENTITY_HEALTH(medics_[k]);
+    }
+    VEHICLE::SET_VEHICLE_ENGINE_ON(car_, TRUE, TRUE, FALSE);
+    VEHICLE::_0x1B9107B9A2DDFF65(car_, TRUE);  // the siren (ViceHook found it)
+    if (!parked) TASK::TASK_VEHICLE_DRIVE_TO_COORD(medics_[0], car_, stop_, 20.f, 1, 0, (int)kRush, 6.f, -1.f);
+    return true;
 }
 bool Ambulance::hurt() const {
     if (!exists(car_) || !yes(VEHICLE::IS_VEHICLE_DRIVEABLE(car_, FALSE, FALSE))) return true;
@@ -114,7 +147,7 @@ void Ambulance::tick(unsigned long long now) {
     if (step_ == Called) {
         if (now < next_) return;
         next_ = now + 3000;
-        if (start()) return go(Driving, now);
+        if (start(t > 15000)) return go(Driving, now);
         if (car_.valid()) return remove("could not be made");
         if (t > 30000) letGo("no road out of sight, or no vehicle");
         return;
@@ -151,8 +184,8 @@ void Ambulance::tick(unsigned long long now) {
             walking_ = true;
             for (const Entity& m : medics_) TASK::TASK_GO_TO_ENTITY(m, body_, -1, 1.5f, 2.f);
         }
-        if (out && (best < 3.f || (t > 30000 && best < 12.f))) return go(Tending, now);
-        if (t > 45000) letGo("no way to the body");
+        if (out && (best < 3.f || (t > 60000 && best < 12.f))) return go(Tending, now);
+        if (t > 80000) letGo("no way to the body");
         return;
     }
     case Tending:

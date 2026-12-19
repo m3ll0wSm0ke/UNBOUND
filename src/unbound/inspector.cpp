@@ -97,7 +97,7 @@ void Inspector::run(Act a, unsigned long long now, bool freeRoam) {
     case Act::Clone: {
         if (clones_.size() >= kMaxClones) return showNotification("UNBOUND: remove some copies first");
         Vector3 at = ENTITY::GET_ENTITY_COORDS(sel_, FALSE);
-        const float h = ENTITY::GET_ENTITY_HEADING(sel_), r = h * 3.14159265f / 180.f;
+        const float h = ENTITY::GET_ENTITY_HEADING(sel_), r = h;  // radians
         at.x += std::cos(r) * 1.5f;
         at.y += std::sin(r) * 1.5f;
         const uint64_t model = vh::invoke<uint64_t>(0x6DEF2C9A2589560Cull, sel_);

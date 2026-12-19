@@ -16,15 +16,15 @@ static std::vector<u64> g_a;
 static std::set<u64> g_adult;
 static bool g_place, g_shooting;
 static float g_cap;  // the game's own, 0: none
-static NativeWatcher g_clear;
+static NativeWatcher g_clear, g_set; static bool g_noHook = true;
 struct Context { u64 *args, *ret; int32_t argc, retc; };
 static void (*g_hook)(Context*);
 static void setCap(Context* c) { memcpy(&g_cap, &c->args[2], 4); }
 bool EngineFreedom::inPlace() { return g_place; }
 bool EngineFreedom::meet(const Entity& p, const Entity& me, bool adult) { CHECK(me.a == g_me); if (adult) g_adult.insert(p.a); return g_p.at(p.a).marked; }
 VH_API void* getGameImage(size_t* s) { static uint8_t* img = (uint8_t*)VirtualAlloc(nullptr, *s = 0x5000000, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE); *s = 0x5000000; return img; }
-VH_API int hookInstall(HMODULE, void*, void* d, void** o, const void*, int) { g_hook = (void (*)(Context*))d; *o = (void*)setCap; return 1; }
-VH_API BOOL nativeWatch(u64 id, NativeWatcher w) { if (id == 0x213B0A1D34B279B2ull) g_clear = w; return TRUE; }
+VH_API int hookInstall(HMODULE, void*, void* d, void** o, const void*, int) { if (g_noHook) return 0; g_hook = (void (*)(Context*))d; *o = (void*)setCap; return 1; }
+VH_API BOOL nativeWatch(u64 id, NativeWatcher w) { if (id == 0x213B0A1D34B279B2ull) g_clear = w; if (id == 0xBD882D146BFE0D2Dull) g_set = w; return TRUE; }
 VH_API BOOL nativeExists(u64) { return TRUE; }
 VH_API void showNotification(const char*) {}
 VH_API BOOL memRead(const void* a, void* out, size_t n) { memcpy(out, a, n); return TRUE; }
@@ -70,6 +70,16 @@ int main() {
     Logger log;
     PlaceFreedom f(log);
     f.start(nullptr);
+    CHECK(!g_hook && g_clear && g_set);
+    {   // Without the hook: seen, and lifted in the next frame.
+        g_p[1] = P{}; g_place = true;
+        f.update({true, false, false}, {}, 50000); g_cap = 1.f;
+        u64 a[3] = {1, 5, 0}; memcpy(&a[2], &g_cap, 4); g_set(0xBD882D146BFE0D2Dull, a, 3, nullptr);
+        f.update({true, false, false}, {}, 50016); CHECK(g_cap == 0);
+        const float none = 3.f; memcpy(&a[2], &none, 4); g_set(0xBD882D146BFE0D2Dull, a, 3, nullptr);
+        f.update({}, {}, 50032); g_place = false;
+    }
+    g_noHook = false; f.start(nullptr);
     CHECK(g_hook && g_clear);
     const PlaceRules on{true, true, true}, off{};
     unsigned long long t = 100000;

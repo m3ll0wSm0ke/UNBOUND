@@ -18,7 +18,7 @@ public:
 private:
     enum Step { Idle, Called, Driving, Walking, Tending, Boarding, Leaving };
     void go(Step s, unsigned long long now);
-    bool start();
+    bool start(bool late);
     void letGo(const char* why);  // they become ordinary people again
     bool hurt() const;
     Logger& log_;

@@ -1,5 +1,16 @@
 # UNBOUND changelog
 
+## 0.6.7-dev (2026-12-18), test version
+From the owner's run of 0.6.6-dev. The fixes have not been played yet.
+- Worked in 0.6.6-dev: when a swap to a partner in hospital got through, control was handed back every time.
+- Fixed: the people at the Starlet Motel could not be shot. They carry the game's "non-combatant" mark, and 0.6.6-dev did not know
+  them as adults. Linda, Danny, Chester and Wyman have jobs there or in town and are now on the list. Zach stays protected.
+- Fixed: the ambulance was called but found no usable stretch of road. It now takes a road in plain view if it must, and if there is
+  none it stands close by and the medics walk. The log says what it found.
+- Fixed: a head shot was not recognised. Bones go by the hash of their name in this game.
+- Fixed: the hook that refuses the walking-speed cap did not go in. The cap is now lifted right after it is set.
+- Fixed: the inspector put copies in the wrong spot beside a person (headings are radians).
+
 ## 0.6.6-dev (2026-12-18), test version. Nothing in it has been played yet
 - New (requested): calm places such as the strip club. It goes by the rules the game puts on a place, so it covers every place
   of that kind (`places.cpp`). Two switches: "Run and sprint there", "People there notice and can be killed".

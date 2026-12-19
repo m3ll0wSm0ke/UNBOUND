@@ -1,7 +1,7 @@
 # Writes src/unbound/adults.h: the keys of people models that are adults, from Kerosene's list of names (MIT).
 # python -I tools/gen_adults.py <peds.txt>
 # Taken: staff (s_), gangs (g_), and crowds (a_) that are middle-aged, old or of mixed age, or dressed for the night.
-# Left out: every other name, so the young in daytime crowds, story people, and whatever is not in the list.
+# Left out: every other name, so the young in daytime crowds, story people except the few in NAMED, and whatever is not in the list.
 import os, re, sys
 M = (1 << 64) - 1
 def key(name):  # MurmurHash3_x64_128, seed 0, the low half: the game's model key
@@ -18,8 +18,10 @@ def key(name):  # MurmurHash3_x64_128, seed 0, the low half: the game's model ke
     h1 ^= rot(int.from_bytes(t[:8], 'little') * c1 & M, 31) * c2 & M
     h1 ^= n; h2 ^= n; h1 = (h1 + h2) & M; h2 = (h2 + h1) & M; h1 = mix(h1); h2 = mix(h2); return (h1 + h2) & M
 assert key('player_story000_00') == 0x6B13B6B43F959856 and key('player_story000_01') == 0xFBF1DAE41545B75D
+# Story people with a job that shows it: the motel's manager, night manager and clerk, the owner of a salvage yard.
+NAMED = ('cs_linda', 'cs_danny', 'cs_chester', 'cs_wyman')
 def adult(m):
-    return bool(re.match(r'(s_[mf]_[xymo]_|g_[mf]_[xmo]_|a_[mf]_[xmo]_)', m) or (re.match(r'a_[mf]_y_', m) and ('nightlife' in m or 'nightclub' in m)))
+    return m in NAMED or bool(re.match(r'(s_[mf]_[xymo]_|g_[mf]_[xmo]_|a_[mf]_[xmo]_)', m) or (re.match(r'a_[mf]_y_', m) and ('nightlife' in m or 'nightclub' in m)))
 def names(path):
     for l in open(path, encoding='utf8'):
         l = l.strip()

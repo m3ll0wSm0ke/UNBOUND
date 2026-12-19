@@ -270,9 +270,9 @@ int main() {
     g_naked = false; g_off[2][1] = false; g_hp = 180;
     h.tick(true, lucia, 0xD058819F, 28, 3, n += 60000); h.tick(true, lucia, 0xD058819F, 28, 3, n += 250);
     g_bone = 40269; g_hp = 150; h.tick(true, lucia, 0xD058819F, 29, 3, n += 250); CHECK(!h.away());
-    g_bone = 31086; g_hp = 120; h.tick(true, lucia, 0xD058819F, 30, 3, n += 250); CHECK(h.away() && g_double.hp == 0 && !g_shots);
+    g_bone = 0x34C53E77; g_hp = 120; h.tick(true, lucia, 0xD058819F, 30, 3, n += 250); CHECK(h.away() && g_double.hp == 0 && !g_shots);
     for (int i = 0; i < 4; i++) h.frame(); CHECK(g_shots == 1 && g_shotBone == 40269);
-    for (int i = 0; i < 9; i++) h.frame(); CHECK(g_shots == 2 && g_shotBone == 31086);
+    for (int i = 0; i < 9; i++) h.frame(); CHECK(g_shots == 2 && g_shotBone == 0x34C53E77);
     std::vector<Entity> ours; h.ours(ours); CHECK(ours.size() == 1 && ours[0].a == 9);
     h.leave("x"); g_bone = 0;
     // The swap buttons.

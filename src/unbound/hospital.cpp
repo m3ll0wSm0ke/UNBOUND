@@ -12,7 +12,7 @@ constexpr uint64_t kPainIsOff = 0xC02AB9DC172DC0E7ull, kScriptedIsOff = 0xD7F9C3
 constexpr uint32_t kWheel = 0x799A5B50, kSwitch = 0xA081CCED;  // INPUT_CHARACTER_WHEEL, INPUT_SWITCH_CHARACTER
 constexpr int kNoHeadGore = 245, kNoLimbGore = 246;  // PCF_DisableHeadGore, PCF_DisableLimbGore
 constexpr uint64_t kChangePlayer = 0x0AB768C90340657Cull;  // _CHANGE_PLAYER_TO_PED
-constexpr int kHead = 31086;          // SKEL_Head in GTA V; the log shows the numbers of this game
+constexpr int kHead = 0x34C53E77;     // the hash of SKEL_Head; the owner's log shows that bones go by the hash of their name
 constexpr int kLowHealth = 50;        // Lucia reached the game's own "dying" state at 49 of 180
 constexpr unsigned kEnoughHits = 6;   // for when the game's lock lets no health go at all
 bool yes(BOOL b) { return (b & 0xFF) != 0; }

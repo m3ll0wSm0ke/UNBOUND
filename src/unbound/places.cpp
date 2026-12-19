@@ -11,6 +11,7 @@ namespace {
 struct Context { uint64_t *args, *ret; int32_t argc, retc; };  // what a native's handler is given (ViceHook, core.h)
 typedef void (*Handler)(Context*);
 constexpr uint32_t kCapRva = 0x4BD9930;                  // SET_PED_MAX_MOVE_BLEND_RATIO in build 1.0.2.1 (ViceHook's table)
+constexpr uint64_t kSetCap = 0xBD882D146BFE0D2Dull;
 constexpr uint64_t kClearCap = 0x213B0A1D34B279B2ull;    // _CLEAR_PED_MAX_MOVE_BLEND_RATIO: the cap lasts until this
 constexpr uint64_t kModel = 0x6DEF2C9A2589560Cull, kIgnores = 0x0FCD5772D974C514ull;  // _GET_BLOCKING_OF_NON_TEMPORARY_EVENTS
 constexpr float kSprint = 3.f, kRange = 30.f;            // 1 walk, 2 run, 3 sprint
@@ -20,6 +21,7 @@ std::atomic<bool> g_move{false};
 std::atomic<uint64_t> g_meA{0}, g_meB{0};
 std::atomic<float> g_cap{0};     // what the game's scripts want for the player; 0: no cap
 std::atomic<uint32_t> g_refused{0};
+std::atomic<bool> g_again{false};  // no hook: the cap went through and must be lifted afterwards
 thread_local bool t_own;
 bool yes(BOOL b) { return (b & 0xFF) != 0; }
 bool exists(const Entity& e) { return e.valid() && yes(ENTITY::DOES_ENTITY_EXIST(e)); }
@@ -33,6 +35,13 @@ void onSetCap(Context* c) {
     }
     g_setCap(c);
 }
+void onCapSet(uint64_t, const uint64_t* args, int argc, const uint64_t*) {
+    if (t_own || argc < 3 || !mine(args)) return;
+    float v;
+    memcpy(&v, &args[2], sizeof v);
+    g_cap = v < kSprint ? v : 0.f;
+    g_again = true;
+}
 void onClearCap(uint64_t, const uint64_t* args, int argc, const uint64_t*) { if (!t_own && argc >= 2 && mine(args)) g_cap = 0.f; }
 bool isAdult(uint64_t model) { return std::binary_search(std::begin(kAdults), std::end(kAdults), model); }
 }  // namespace
@@ -42,7 +51,8 @@ void PlaceFreedom::start(HMODULE module) {
     uint8_t have[12];
     const bool in = base && kCapRva + sizeof have < size && memRead(base + kCapRva, have, sizeof have) &&
                     hookInstall(module, base + kCapRva, (void*)onSetCap, (void**)&g_setCap, have, sizeof have);
-    log_.info("places: walking cap can be refused %d, its end is seen %d", in, nativeWatch(kClearCap, onClearCap) != 0);
+    const bool seen = !in && nativeWatch(kSetCap, onCapSet);
+    log_.info("places: walking cap can be refused %d, or lifted afterwards %d, its end is seen %d", in, seen, nativeWatch(kClearCap, onClearCap) != 0);
 }
 void PlaceFreedom::move(bool on) {
     g_move = on;
@@ -146,6 +156,13 @@ void PlaceFreedom::update(const PlaceRules& rules, const std::vector<Entity>& co
     if (EngineFreedom::inPlace()) hereAt_ = now;
     const bool here = hereAt_ && now - hereAt_ <= kLeft;
     move(rules.move && here);
+    if (g_again.exchange(false) && moving_ && g_cap > 0.f) {
+        t_own = true;
+        if (nativeExists(kClearCap)) vh::invoke<void>(kClearCap, me_);
+        else PED::SET_PED_MAX_MOVE_BLEND_RATIO(me_, kSprint);
+        t_own = false;
+        g_refused++;
+    }
     if (!rules.people || !here) { if (!people_.empty()) calm(here ? "switched off" : "left the place"); return; }
     if (yes(PED::IS_PED_SHOOTING(me))) troubleAt_ = now;  // asked every frame: it is true for an instant
     if (now < next_) return;

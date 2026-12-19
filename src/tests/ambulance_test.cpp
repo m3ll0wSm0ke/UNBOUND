@@ -12,6 +12,7 @@ static std::map<u64, T> g_w;  // 1 player, 2 body, then what is made
 static u64 g_next = 10, g_id, g_ret[16], g_car;
 static std::vector<u64> g_a;
 static bool g_road, g_visible, g_refuse, g_siren, g_wander;
+static bool g_ground = false;
 static int g_doors, g_freed, g_deleted;
 static float g_speed;
 static u64 born(Vector3 p) { T t; t.x = p.x; t.y = p.y; g_w[++g_next] = t; return g_next; }
@@ -33,10 +34,11 @@ VH_API u64* nativeCall() {
         memcpy(v, g_a.data(), 16);
         float* const p = (float*)g_a[2];
         p[0] = v[0]; p[1] = 10.f;
-        *(float*)g_a[3] = 90.f;
+        *(float*)g_a[3] = 1.5f;
         g_ret[0] = g_road;
         break;
     }
+    case 0x9CE61954D5D63565ull: *(float*)g_a[2] = 0.f; g_ret[0] = g_ground; break;
     case 0x05D67639D16BE4A0ull: g_ret[0] = g_visible; break;
     case 0x272487E09EC3EA2Aull: g_ret[0] = g_visible; break;
     case 0x158C3F087DC97878ull: g_ret[0] = (u64)t->hp; break;
@@ -81,16 +83,19 @@ int main() {
     run(500); CHECK(g_wander && !g_doors);
     g_visible = true; g_w[g_car].x = 150; run(1000); CHECK(!g_deleted);
     g_visible = false; run(250); CHECK(g_deleted == 3 && g_w.size() == 1);
-    // No road, or only one in plain view, or the game makes no medics: given up, the body is the caller's again.
-    world(); g_road = false; a.call(body(), t); run(40000); CHECK(!a.working() && !a.taken() && g_w.size() == 2);
-    world(); g_visible = true; a.call(body(), t); run(40000); CHECK(!a.working() && g_w.size() == 2);
+    // No road, or the game makes no medics: given up, the body is the caller's again.
+    world(); g_road = false; a.call(body(), t); run(45000); CHECK(!a.working() && !a.taken() && g_w.size() == 2);
+    // Every road in plain view: the farthest one. No road, but ground: it stands there, and the medics walk.
+    world(); g_visible = true; a.call(body(), t); run(9000); CHECK(a.working() && g_w.size() == 5 && std::fabs(g_w[g_car].x) > 200); a.remove("x");
+    world(); g_road = false; g_ground = true; a.call(body(), t); run(14000); CHECK(g_w.size() == 2); run(6000); crew.clear(); a.crew(crew);
+    CHECK(crew.size() == 2 && g_doors == 2 && std::hypot(g_w[g_car].x, g_w[g_car].y) < 50); a.remove("x"); g_ground = false;
     world(); g_refuse = true; a.call(body(), t); run(9000); CHECK(!a.working() && g_w.size() == 2 && g_deleted == 1);
     // Shot at: they are let go, and may react.
     send(); g_w[crew[0].a].hp = 150; run(250);
     CHECK(!a.working() && g_freed == 3 && !g_deleted && !g_w[crew[0].a].blocked && !g_w[crew[1].a].blocked);
     // It never gets there; it gets there and the medics do not.
     send(); g_visible = true; run(100000); CHECK(!a.working() && !a.taken() && g_freed == 3);
-    send(); g_w[g_car].x = 0; run(250); g_w[crew[0].a].x = g_w[crew[1].a].x = 60; run(46000); CHECK(!a.working() && !a.taken() && g_freed == 3);
+    send(); g_w[g_car].x = 0; run(250); g_w[crew[0].a].x = g_w[crew[1].a].x = 60; run(81000); CHECK(!a.working() && !a.taken() && g_freed == 3);
     // A mission: everything gone at once. The body gone: no more work.
     send(); a.remove("mission"); CHECK(g_deleted == 3 && g_w.size() == 2 && !a.working());
     send(); g_w.erase(2); run(250); CHECK(!a.working() && g_freed == 3);
