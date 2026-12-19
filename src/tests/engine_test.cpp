@@ -174,7 +174,8 @@ static void image() {
               {0x0632380, (void*)blockReason}, {0x4512980, (void*)disableFiring}, {0x198C8A0, (void*)inputOff}, {0x012AC20, (void*)yesFn},
               {0x4FE0120, (void*)friendly}, {0x17B34A0, (void*)code19}, {0x27FEA40, (void*)threat}, {0x4626D50, (void*)yesFn},
               {0x36F9A80, (void*)yesFn}, {0x103CD40, (void*)nothing3}, {0x25668C0, (void*)bulletTest}, {0x14046B0, (void*)nothing3},
-              {0x0D1BB00, (void*)yesFn}, {0x08EC540, (void*)yesFn}, {0x089F650, (void*)yesFn}};
+              {0x0D1BB00, (void*)yesFn}, {0x08EC540, (void*)yesFn}, {0x089F650, (void*)yesFn},
+              {0x4E52860, (void*)yesFn}, {0x4E725B0, (void*)yesFn}, {0x33A9680, (void*)noFn}};
 }
 struct Entry { u32 rva; const char* hex; };
 // Every other address and its bytes, from Classic Mode's source, as text.
@@ -192,7 +193,8 @@ static const Entry kEntries[] = {
     {0x2802490, "4157415641554154565755534881ECA8000000"}, {0x28016A0, "4157415641554154565755534881ECA8000000"},
     {0x4626D50, "415741564154565755534883EC40"}, {0x195AC80, "56574883EC384889CE"}, {0x1F86400, "4157415641554154565755534883EC38"},
     {0x1BA2310, "564883EC2040B601"}, {0x25668C0, "4157415641554154565755534883EC68"}, {0x5893C80, "41574156565755534883EC28"},
-    {0x0540B00, "41574156565755534883EC38"}, {0x14046B0, "4157415641554154565755534881EC68050000"}};
+    {0x0540B00, "41574156565755534883EC38"}, {0x14046B0, "4157415641554154565755534881EC68050000"},
+    {0x4E52860, "89C82500003E003D00000600"}, {0x4E725B0, "89C82500003E003D00000600"}, {0x33A9680, "564883EC204889CE"}};
 
 int main() {
     setvbuf(stdout, nullptr, _IONBF, 0);
@@ -301,6 +303,10 @@ int main() {
     e.set({true, true, true, true, true, true});
     call<void>(0x14046B0, hit, (u8*)nullptr, (u8*)nullptr); CHECK(!g_lucia.hd[0x124]);
     e.set({}); e.tick(0); CHECK(g_lucia.hd[0x124] && !(g_lucia.hc[0x17] & 2) && !g_lucia.hd[0x89]);
+    person(g_lucia, 2, true, true); g_lucia.hd[0x124] = 0;  // only half of the lock, as after a stay in hospital
+    e.set({true, true, true, true, true, true});
+    call<void>(0x14046B0, hit, (u8*)nullptr, (u8*)nullptr); CHECK((g_lucia.hc[0x17] & 2) && !g_lucia.hd[0x124] && !g_lucia.hd[0x89]);
+    e.set({}); e.tick(0); CHECK(!g_lucia.hd[0x124] && !(g_lucia.hc[0x17] & 2));  // as it was
     world();
 
     // The partner's dead double: open to the player also while the partner is protected; other dead people are not.
@@ -313,6 +319,10 @@ int main() {
     e.body(dbl, Entity{}); CHECK(friendFrom(kCalls[1], me, body) == 1);  // the lookup does not find the player: not trusted
     e.body(dbl, mine);
     const unsigned before = EngineFreedom::partnerHits();
+    // Gore: allowed on the body, and on nobody else who is spared it.
+    const u32 bodyNo = v<u32>(body, 0x9C), luciaNo = v<u32>(lucia, 0x9C);
+    CHECK(!call<u8>(0x4E52860, bodyNo) && !call<u8>(0x4E725B0, bodyNo) && call<u8>(0x33A9680, body) == 1);
+    CHECK(call<u8>(0x4E52860, luciaNo) == 1 && call<u8>(0x4E725B0, luciaNo) == 1 && !call<u8>(0x33A9680, lucia));
     g_unlocks = 0;
     v<u8*>(hit, 0x228) = body;
     CHECK(!friendFrom(kCalls[1], me, body) && friendFrom(kCalls[1], plain, body) == 1 && !call<u32>(0x27FE400, me, body, (u8)1));
@@ -325,7 +335,7 @@ int main() {
     g_story.dead = true; CHECK(!call<u8>(0x0D1C240, me, (u8*)nullptr, story)); g_story.dead = false;
     e.tick(GetTickCount64()); CHECK(call<u8>(0x195AC80, body) == 1);
     e.set({false, false, false, false, false, true}); CHECK(!friendFrom(kCalls[1], me, body));  // everything else off
-    e.set({}); CHECK(friendFrom(kCalls[1], me, body) == 1);  // a mission
+    e.set({}); CHECK(friendFrom(kCalls[1], me, body) == 1 && call<u8>(0x4E52860, bodyNo) == 1 && !call<u8>(0x33A9680, body));  // a mission
     e.set(stay); e.body(Entity{}, mine); CHECK(friendFrom(kCalls[1], me, body) == 1 && call<u32>(0x27FE400, me, body, (u8)1) == 0x17);
     e.set({}); e.tick(0); world();
 

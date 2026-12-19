@@ -2,7 +2,7 @@
 
 A story mode mod for GTA VI on PC, by m3ll0w.
 
-> **This is a test version (0.6.8-dev).** It is still being built. The swap lock worked in the game. The ambulance came
+> **This is a test version (0.6.9-dev).** It is still being built. The swap lock worked in the game. The ambulance came
 > in 0.6.6-dev, but not always. The fix for that, a medic carrying the body, and shooting the people at the motel pass the
 > offline tests but have **not been played yet**.
 > Expect bugs, and back up your saves first.
@@ -17,8 +17,8 @@ everything can be switched off in game.
 |---|---|---|
 | Attack your partner | As Jason you can shoot and kill Lucia, and the other way round | Killing Lucia as Jason worked |
 | Hospital | Your partner drops dead in front of you, without the WASTED screen, and is in hospital for 3 minutes (1, 3, 5 or 10). You can't swap to them until they are healed | Mostly worked in 0.6.4-dev. One kill with a single shot still gave WASTED. If a swap gets through, you are put straight back: worked in 0.6.6-dev |
-| Ambulance | An ambulance drives up, two medics see to your partner and take them away. If it can't get there, or you attack it, the body disappears once you leave | In 0.6.6-dev it came once and failed once. Fixed since, and a medic now carries the body; not played yet |
-| Gore on your partner | Parts you shoot in the last 10 seconds before they die come off the body, and you can go on shooting at it. A head shot kills at once. The body stays that way until it is taken away | In 0.6.6-dev the body took the shots; whether parts came off is not confirmed |
+| Ambulance | An ambulance drives up, two medics see to your partner and take them away. If it can't get there, or you attack it, the body disappears once you leave | Came once in 0.6.6-dev, called off too early in 0.6.8-dev. Fixed since, and a medic now carries the body; not played yet |
+| Gore on your partner | Parts you shoot in the last 10 seconds before they die come off the body, and you can go on shooting at it. A head shot kills at once. The body stays that way until it is taken away | Failed in 0.6.8-dev: the game refuses it for the two leads. Lifted for the body since, not played yet |
 | Weapons everywhere | Keep, fire and swing your weapons in places where the game takes them away | Not yet |
 | Clubs, bars, shops and other calm places | You can run and sprint there, people notice when you attack someone, and adults there can be killed | Not yet |
 | Story characters can die | Protected story characters can be hurt and killed in free roam | Not yet |
@@ -44,13 +44,13 @@ No game files are included.
 
 ## Install
 
-1. Download `UNBOUND-0.6.8-dev.zip` from [Releases](https://github.com/m3ll0wSm0ke/UNBOUND/releases) and unpack it.
+1. Download `UNBOUND-0.6.9-dev.zip` from [Releases](https://github.com/m3ll0wSm0ke/UNBOUND/releases) and unpack it.
 2. Close the game and back up your saves.
 3. Open your launcher's mods folder. In Larp More Better it is `bin\mods` inside the launcher's folder.
 4. Copy `UNBOUND.asi` from the download's `mods` folder into it.
 5. Copy `ViceHook.dll` and `ViceMenu.asi` too, but **only if you don't have them yet or yours are older than 0.17.0**. Never
    replace newer ones.
-6. Start the game and load your story. A message says "UNBOUND 0.6.8-dev loaded".
+6. Start the game and load your story. A message says "UNBOUND 0.6.9-dev loaded".
 
 ## Settings
 

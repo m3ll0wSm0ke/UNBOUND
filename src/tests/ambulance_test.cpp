@@ -107,10 +107,15 @@ int main() {
     CHECK(crew.size() == 2 && g_doors == 2 && std::hypot(g_w[g_car].x, g_w[g_car].y) < 50); a.remove("x"); g_ground = false;
     world(); g_refuse = true; a.call(body(), t); run(9000); CHECK(!a.working() && g_w.size() == 2 && g_deleted == 1);
     // Shot at: they are let go, and may react.
-    send(); g_w[crew[0].a].hp = 150; run(250);
+    send(); g_w[crew[0].a].hp = 140; run(250); CHECK(a.working());  // the game does this by itself
+    g_w[crew[0].a].hp = 100; run(250);
     CHECK(!a.working() && g_freed == 3 && !g_deleted && !g_w[crew[0].a].blocked && !g_w[crew[1].a].blocked);
+    // The game finds no road any more, but one was passed by before.
+    { Ambulance b(log); world(); g_w[1].x = 130; b.tick(t += 3000); g_w[1].x = 20; b.tick(t += 3000); g_road = false; g_w[1].x = 250;
+      b.call(body(), t); for (int i = 0; i < 40; i++) b.tick(t += 250);
+      CHECK(b.working() && g_w.size() == 5 && g_w[g_car].x == 130); b.remove("x"); }
     // It never gets there; it gets there and the medics do not.
-    send(); g_visible = true; run(100000); CHECK(!a.working() && !a.taken() && g_freed == 3);
+    send(); g_visible = true; run(95000); CHECK(!a.working() && !a.taken() && g_freed == 3);
     send(); g_w[g_car].x = 0; run(250); g_w[crew[0].a].x = g_w[crew[1].a].x = 60; run(81000); CHECK(!a.working() && !a.taken() && g_freed == 3);
     // A mission: everything gone at once. The body gone: no more work.
     send(); a.remove("mission"); CHECK(g_deleted == 3 && g_w.size() == 2 && !a.working());

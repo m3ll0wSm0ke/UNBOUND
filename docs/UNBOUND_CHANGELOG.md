@@ -1,5 +1,14 @@
 # UNBOUND changelog
 
+## 0.6.9-dev (2026-12-18), test version
+From the owner's run of 0.6.8-dev. The fixes have not been played yet.
+- Fixed: no limbs or head came off Jason or Lucia. The game's gore code skips characters with certain markers and asks once more
+  before a part comes off. Both are now answered for the partner's dead body only. Arms and legs still need Full-Body Dismemberment.
+- Fixed: WASTED after killing the partner with one shot. "Cannot die" was taken to be on when only one part of it was set.
+- Fixed: the ambulance was called off 3 to 10 seconds after it set out, because a medic's health number changed. Now a medic must be
+  dead or badly hurt. Roads passed by are remembered for when the game finds none, and a stuck ambulance is moved after 75 seconds at most.
+- Changed: Zach at the motel can be killed.
+
 ## 0.6.8-dev (2026-12-18), test version
 Not played yet.
 - New: a medic picks up the dead partner, carries the body to the ambulance and lays it in the back; the doors shut and it drives

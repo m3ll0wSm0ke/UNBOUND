@@ -12,9 +12,10 @@ bool yes(BOOL b) { return (b & 0xFF) != 0; }
 bool exists(const Entity& e) { return e.valid() && yes(ENTITY::DOES_ENTITY_EXIST(e)); }
 Vector3 where(const Entity& e) { return ENTITY::GET_ENTITY_COORDS(e, FALSE); }
 float apart(const Vector3& a, const Vector3& b) { const float x = a.x - b.x, y = a.y - b.y, z = a.z - b.z; return std::sqrt(x * x + y * y + z * z); }
-bool road(const Vector3& from, Vector3* at, float* heading) {
+bool road(const Vector3& from, Vector3* at, float* heading, int kind = 1) {
     alignas(16) float p[8] = {}, h[4] = {};
-    if (!yes(PATHFIND::GET_CLOSEST_VEHICLE_NODE_WITH_HEADING(from, reinterpret_cast<Any>(p), reinterpret_cast<Any>(h), 1, 3.f, FALSE))) return false;
+    if (!yes(PATHFIND::GET_CLOSEST_VEHICLE_NODE_WITH_HEADING(from, reinterpret_cast<Any>(p), reinterpret_cast<Any>(h), kind, 3.f, FALSE)))
+        return kind == 1 && road(from, at, heading, 0);  // main roads first, then any
     if (!std::isfinite(p[0]) || !std::isfinite(p[1]) || !std::isfinite(p[2]) || !std::isfinite(h[0])) return false;
     at->x = p[0]; at->y = p[1]; at->z = p[2];
     *heading = std::fabs(h[0]) > 6.3f ? h[0] * 0.0174533f : h[0];  // the game's headings are radians
@@ -44,6 +45,15 @@ void Ambulance::call(const Entity& body, unsigned long long now, bool carry) {
     next_ = now + 8000;
     go(Called, now);
 }
+void Ambulance::remember(unsigned long long now) {
+    if (now < lookAt_) return;
+    lookAt_ = now + 2000;
+    Road r;
+    if (!road(where(PLAYER::PLAYER_PED_ID()), &r.at, &r.heading)) return;
+    for (const Road& o : roads_) if (apart(o.at, r.at) < 20.f) return;
+    if (roads_.size() >= 64) roads_.erase(roads_.begin());
+    roads_.push_back(r);
+}
 // Where it can start: a stretch of road out of sight, 50 to 250 metres away; else the farthest one in sight. LATE: if
 // there is no road at all, the ground close by, where it then simply stands.
 bool Ambulance::start(bool late) {
@@ -51,15 +61,20 @@ bool Ambulance::start(bool late) {
     Vector3 spot;
     float h = 0, heading = 0, far_ = 0;
     int roads = 0, seen = 0;
-    const bool near_ = road(b, &stop_, &h) && apart(stop_, b) <= 150.f;
+    bool near_ = road(b, &stop_, &h) && apart(stop_, b) <= 150.f;
+    for (const Road& r : roads_)
+        if (apart(r.at, b) <= 150.f && (!near_ || apart(r.at, b) < apart(stop_, b))) { stop_ = r.at; near_ = true; }
     const float gap = near_ ? apart(stop_, b) : -1.f;
     bool found = false, parked = false;
-    for (float r : {120.f, 80.f, 160.f, 220.f})
-        for (int i = 0; i < 8 && near_ && !found; i++) {
+    const int known = (int)roads_.size();
+    for (int k = 0; k < 32 + known && near_ && !found; k++) {
             Vector3 p = b, at;
-            p.x += r * std::cos(i * 0.7854f);
-            p.y += r * std::sin(i * 0.7854f);
-            if (!road(p, &at, &h)) continue;
+            if (k < 32) {
+                const float r = k < 8 ? 120.f : k < 16 ? 80.f : k < 24 ? 160.f : 220.f;
+                p.x += r * std::cos(k * 0.7854f);
+                p.y += r * std::sin(k * 0.7854f);
+                if (!road(p, &at, &h)) continue;
+            } else { at = roads_[k - 32].at; h = roads_[k - 32].heading; }
             roads++;
             const float d = apart(at, b), mine = apart(at, me);
             if (d < 50.f || d > 250.f || mine < 50.f) continue;
@@ -90,8 +105,8 @@ bool Ambulance::start(bool late) {
         }
         parked = far_ > 0;
     }
-    log_.info("ambulance: road %.0f m from the body (-1: none), %d of 32 places have one, %d of those in sight; start %.0f m from the player, parked %d",
-              gap, roads, seen, far_, parked);
+    log_.info("ambulance: road %.0f m from the body (-1: none), %d of 32 places and %d remembered ones tried, %d usable but in sight; start %.0f m from the player, parked %d",
+              gap, roads, known, seen, far_, parked);
     if (far_ == 0) return false;
     if (parked) stop_ = spot;
     spot.z += 0.5f;
@@ -114,9 +129,10 @@ bool Ambulance::start(bool late) {
     return true;
 }
 bool Ambulance::hurt() const {
-    if (!exists(car_) || !yes(VEHICLE::IS_VEHICLE_DRIVEABLE(car_, FALSE, FALSE))) return true;
+    // The game changes the health of people by itself (100, 150), so a smaller number alone means nothing.
+    if (!exists(car_) || yes(ENTITY::IS_ENTITY_DEAD(car_))) return true;
     for (int k = 0; k < 2; k++)
-        if (!exists(medics_[k]) || yes(ENTITY::IS_ENTITY_DEAD(medics_[k])) || ENTITY::GET_ENTITY_HEALTH(medics_[k]) < health_[k]) return true;
+        if (!exists(medics_[k]) || yes(ENTITY::IS_ENTITY_DEAD(medics_[k])) || ENTITY::GET_ENTITY_HEALTH(medics_[k]) * 5 < health_[k] * 3) return true;
     return false;
 }
 void Ambulance::putDown() {
@@ -164,6 +180,7 @@ void Ambulance::remove(const char* why) {
     step_ = Idle;
 }
 void Ambulance::tick(unsigned long long now) {
+    remember(now);
     if (step_ == Idle) return;
     const unsigned long long t = now - at_;
     if (working() && !exists(body_)) return letGo("no body");
@@ -174,6 +191,10 @@ void Ambulance::tick(unsigned long long now) {
         if (car_.valid()) return remove("could not be made");
         if (t > 30000) letGo("no road out of sight, or no vehicle");
         return;
+    }
+    if (hurt()) {
+        for (int k = 0; k < 2; k++) log_.info("ambulance: medic %d health %d, was %d", k, exists(medics_[k]) ? ENTITY::GET_ENTITY_HEALTH(medics_[k]) : -1, health_[k]);
+        log_.info("ambulance: the vehicle is there %d, wrecked %d", exists(car_), exists(car_) && yes(ENTITY::IS_ENTITY_DEAD(car_)));
     }
     if (hurt()) return letGo("a medic or the ambulance was hit");
     const bool seen = yes(ENTITY::IS_ENTITY_ON_SCREEN(car_));
@@ -190,7 +211,7 @@ void Ambulance::tick(unsigned long long now) {
             return go(Walking, now);
         }
         if (t > 90000) return letGo("never got there");
-        if ((t > 45000 || (t > 10000 && left > first_ + 80.f)) && !seen && !yes(CAM::IS_SPHERE_VISIBLE(stop_, 5.f))) {
+        if (t > 75000 || ((t > 45000 || (t > 10000 && left > first_ + 80.f)) && !seen && !yes(CAM::IS_SPHERE_VISIBLE(stop_, 5.f)))) {
             log_.info("ambulance: stuck %.0f m away, put on the spot", left);
             ENTITY::SET_ENTITY_COORDS_NO_OFFSET(car_, stop_, FALSE, FALSE, FALSE, 0.f);
             VEHICLE::SET_VEHICLE_ON_GROUND_PROPERLY(car_, FALSE, 0, FALSE);

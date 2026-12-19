@@ -165,7 +165,7 @@ constexpr u32 kProofBits = 0x0F3F, kCompanionProofs = 0x702;
 // Person flags 463, 465 (bullets pass), 722 (damage dropped), 844 (no lock-on); the per-frame copy is 0x8C further on.
 constexpr struct { u32 off; u8 bit; } kFlagBytes[] = {{0x49, 0x80}, {0x4A, 2}, {0x6A, 4}, {0x79, 0x10}};
 constexpr int kFlagCount = (int)std::size(kFlagBytes);
-struct Lift { Ptr ped = 0; u64 until = 0; u32 id = 0, p10 = 0, p14 = 0, source = 0, flags = 0; bool invincible = false, locked = false, lead = false, added = false, body = false; };
+struct Lift { Ptr ped = 0; u64 until = 0; u32 id = 0, p10 = 0, p14 = 0, source = 0, flags = 0; bool invincible = false, locked = false, lead = false, added = false, body = false, noDie = false; };
 constexpr int kLifts = 32;
 constexpr u64 kLiftMs = 10000;
 SRWLOCK g_liftLock = SRWLOCK_INIT;
@@ -241,8 +241,11 @@ void lift(Ptr ped) {
         f.locked = owned && ((rd<u8>(hc + 0x17) & 2) || !rd<u8>(hd + 0x124));
         if (f.invincible) wr<u8>(hd + 0x89, 0);
         if (mercy) {  // everything else goes, "cannot die" stays, or is added
-            f.added = owned && !f.locked;
-            if (f.added) { setLock(hd, hc, 1); wr<u8>(hd + 0x89, 0); }  // the lock also says "invincible"
+            // "Can die" (+124) being off proves nothing: the player has it off too, and Lucia had it off without the rest of
+            // the lock when one shot killed her (seen in the running game, 2026-12-18). Only the companion mark counts.
+            f.added = owned && !(rd<u8>(hc + 0x17) & 2);
+            f.noDie = f.added && first && !rd<u8>(hd + 0x124);
+            if (f.added) { note("person %05x: cannot-die put on", name); setLock(hd, hc, 1); wr<u8>(hd + 0x89, 0); }  // the lock also says "invincible"
             f.locked = false;
         }
         if (f.locked) {
@@ -268,6 +271,7 @@ void lift(Ptr ped) {
         l->invincible |= f.invincible;
         l->locked |= f.locked;
         l->added |= f.added;
+        l->noDie |= f.noDie;
     }
     ReleaseSRWLockExclusive(&g_liftLock);
 }
@@ -287,7 +291,10 @@ void giveBack(const Lift& l) {
     const Ptr hc = at<Ptr>(kHealth, id), hd = hc ? rd<Ptr>(hc + 0x20) : 0;
     if (!hd) return;
     if (l.locked) setLock(hd, hc, 1);
-    else if (l.added) setLock(hd, hc, 0);
+    else if (l.added) {
+        setLock(hd, hc, 0);
+        if (l.noDie) wr<u8>(hd + 0x124, 0);
+    }
     if (l.invincible) {
         if (oSetInvincible) oSetInvincible(hd, 1);
         else at<void>(kSetInvincible, hd, (u8)1);
@@ -731,6 +738,30 @@ HOOK(void, DamageEvent, Ptr d, Ptr a, Ptr b) {
     if (t && isLifted(t) && open(t)) lift(t);  // it may have been set up again on the way
 }
 
+// ---- Gore on the partner's body ----
+// The game takes no parts off some characters. Found 2026-12-18 in the running game: the routine that decides which parts a
+// hit breaks (+26D7BA0) stops early for anyone with one of two markers, and the one that takes them off (+33A8E00) asks a last
+// question. All three are answered for the dead double alone; everyone else gets the game's own answer.
+bool bodyId(u32 id) { return on() && id != kNoBody && id == g_body.load(std::memory_order_relaxed); }
+HOOK(u8, GoreMarkA, u32 id) {
+    const u8 r = oGoreMarkA(id);
+    if (!r || !bodyId(id)) return r;
+    note("the partner's body: gore marker A lifted", 0);
+    return 0;
+}
+HOOK(u8, GoreMarkB, u32 id) {
+    const u8 r = oGoreMarkB(id);
+    if (!r || !bodyId(id)) return r;
+    note("the partner's body: gore marker B lifted", 0);
+    return 0;
+}
+HOOK(u8, GoreAllowed, Ptr ped) {
+    const u8 r = oGoreAllowed(ped);
+    if (!on() || !isBody(ped)) return r;
+    note("the partner's body: a part comes off, the game's own answer %x", r);
+    return 1;
+}
+
 // ---- The list ----
 struct Site { const char* name; u32 rva; const char* bytes; int size; void* hook; void** original; };
 #define S(Name, rva, bytes) {#Name, rva, bytes, (int)sizeof(bytes) - 1, (void*)h##Name, (void**)&o##Name}
@@ -784,6 +815,9 @@ const Site g_sites[] = {
     S(BulletHurts, 0x5893C80, "\x41\x57\x41\x56\x56\x57\x55\x53\x48\x83\xEC\x28"),
     S(TakesDamage, 0x0540B00, "\x41\x57\x41\x56\x56\x57\x55\x53\x48\x83\xEC\x38"),
     S(DamageEvent, 0x14046B0, PUSH8 "\x48\x81\xEC\x68\x05\x00\x00"),
+    S(GoreMarkA, 0x4E52860, "\x89\xC8\x25\x00\x00\x3E\x00\x3D\x00\x00\x06\x00"),
+    S(GoreMarkB, 0x4E725B0, "\x89\xC8\x25\x00\x00\x3E\x00\x3D\x00\x00\x06\x00"),
+    S(GoreAllowed, 0x33A9680, "\x56\x48\x83\xEC\x20\x48\x89\xCE"),
 };
 }  // namespace
 
@@ -848,7 +882,8 @@ void EngineFreedom::body(const Entity& ped, const Entity& me) {
     if (!isPed(p) || p == mine) return;
     body_ = ped;
     g_body = idOf(p);
-    log_.info("engine: person %05x is the partner's body: open to the player", shortId(p));
+    log_.info("engine: person %05x is the partner's body: open to the player; gore markers %d %d", shortId(p),
+              oGoreMarkA ? oGoreMarkA(idOf(p)) : -1, oGoreMarkB ? oGoreMarkB(idOf(p)) : -1);
 }
 unsigned EngineFreedom::partnerHits() { return g_partnerHits; }
 void EngineFreedom::drain() {

@@ -19,7 +19,8 @@ def key(name):  # MurmurHash3_x64_128, seed 0, the low half: the game's model ke
     h1 ^= n; h2 ^= n; h1 = (h1 + h2) & M; h2 = (h2 + h1) & M; h1 = mix(h1); h2 = mix(h2); return (h1 + h2) & M
 assert key('player_story000_00') == 0x6B13B6B43F959856 and key('player_story000_01') == 0xFBF1DAE41545B75D
 # Story people whose job or family role shows it: bar staff, police, doctors, parents and so on. A grown body alone proves nothing.
-NAMED = ['cs_' + n for n in '''linda danny chester wyman anchor_bartender bar_dancer delights_bartender delights_bouncer delights_dj frankie_delight vicki deputy_giordano deputy_preci
+# Zach: a grown body, 'the man at the windows' in a guide, and the owner, who sees him in game, says he is an adult.
+NAMED = ['cs_' + n for n in '''linda danny chester wyman zach anchor_bartender bar_dancer delights_bartender delights_bouncer delights_dj frankie_delight vicki deputy_giordano deputy_preci
 dirtycop_01 dirtycop_02 dr_bill dr_merle dr_ray_dangelo fire_marshal hotel_bartender construction_boss cuban_shopkeeper
 keys_barber lance_the_dancer lucky_the_dancer mario_the_dancer parole_officer porn_actor president_russo the_president statewide_attorney
 senators_assistant rob_car_salesman hitman the_hitman pilot_pete pilot_smuggler lucia_dad lucias_uncle sam_the_bookie

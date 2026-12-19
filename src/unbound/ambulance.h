@@ -18,12 +18,16 @@ public:
 private:
     enum Step { Idle, Called, Driving, Walking, Tending, Carrying, Loading, Boarding, Leaving };
     void go(Step s, unsigned long long now);
+    struct Road { Vector3 at; float heading = 0; };
+    void remember(unsigned long long now);  // roads passed by: the game does not always find one later
     bool start(bool late);
     void putDown();               // the body, if it is being carried
     void drive();                 // to the nearest hospital
     void letGo(const char* why);  // they become ordinary people again
     bool hurt() const;
     Logger& log_;
+    std::vector<Road> roads_;
+    unsigned long long lookAt_ = 0;
     Entity body_, car_, medics_[2];
     Vector3 stop_;
     int health_[2] = {};
