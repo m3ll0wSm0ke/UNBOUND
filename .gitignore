@@ -11,3 +11,6 @@
 /docs/*
 !/docs/UNBOUND_CHANGELOG.md
 !/docs/UNBOUND_ARCHITECTURE.md
+!/tools/
+/tools/*
+!/tools/gen_adults.py

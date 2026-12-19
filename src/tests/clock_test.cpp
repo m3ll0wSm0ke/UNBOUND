@@ -22,6 +22,8 @@ VH_API BOOL spawnPed(uint64_t, Vector3, float, Ped* out) {
     g_made++; g_double = {180, true, true, false, true, true}; out->a = 9; out->b = 5;
     return TRUE;
 }
+VH_API BOOL spawnVehicle(uint64_t, Vector3, float, Vehicle*) { return FALSE; }
+static int g_bone, g_shots, g_shotBone, g_handed; static bool g_takes = true, g_switching; static u64 g_down;  // DOWN: the input held
 VH_API uint32_t outfitSave(Ped) { g_outfits++; return 77; }
 VH_API void outfitRelease(uint32_t) { g_outfits--; }
 VH_API BOOL outfitApply(Ped, uint32_t) { CHECK(!g_double.visible && g_double.frozen); return !g_naked; }
@@ -42,11 +44,12 @@ VH_API BOOL nativeWatch(u64, NativeWatcher) { return TRUE; }
 VH_API BOOL nativeExists(u64) { return TRUE; }
 struct Context { u64 *args, *ret; int32_t argc, retc; };
 static void truth(Context* c) { c->ret[0] = g_dead && (c->args[0] == 2 || c->args[0] == 1002 || c->args[0] == 1); }
+static void pad(Context* c) { c->ret[0] = (uint32_t)c->args[1] == (uint32_t)g_down; }
 static void health(Context* c) { c->ret[0] = g_dead ? 6 : 1; }
 VH_API int hookInstall(HMODULE, void* t, void* d, void** o, const void*, int) {
     const u64 rva = (u64)((uint8_t*)t - g_img);
     g_hooks[rva] = d;
-    *o = rva == 0x4BCCC30 ? (void*)health : (void*)truth;
+    *o = rva == 0x4BCCC30 ? (void*)health : rva == 0x4BCF600 || rva == 0x4BCF540 || rva == 0x4BCF5A0 || rva == 0x4BCA980 ? (void*)pad : (void*)truth;
     return (int)g_hooks.size();
 }
 VH_API void nativeInit(u64 id) { g_id = id; g_a.clear(); }
@@ -76,7 +79,14 @@ VH_API u64* nativeCall() {
     case 0x6C660BB25792A0F9ull: { const float x = g_far ? 100.f : 0.f; memcpy(g_ret, &x, 4); return g_ret; }
     }
     switch (g_id) {
-    case 0x6C660BB25792A0F9ull: break;
+    case 0x6C660BB25792A0F9ull: { const float x = 5.f; memcpy((char*)g_ret + 8, &x, 4); break; }
+    case 0x465FE2ABC5781BB4ull: *(u64*)g_a[2] = 0x1234; break;
+    case 0x42615B6328A69F09ull: CHECK(a == 2); *(u64*)g_a[2] = (u64)g_bone; g_ret[0] = g_bone != 0; break;
+    case 0xBF1794B1E83F8039ull: CHECK(a == 9); g_shotBone = (int)g_a[2]; break;
+    case 0x389F90D37989AB34ull: CHECK(g_double.hp == 0 && g_double.visible); g_shots++; break;
+    case 0xAD6886E212DF34E0ull: g_ret[0] = g_switching; break;
+    case 0x20D007B80AB8D37Full: break;
+    case 0x0AB768C90340657Cull: g_handed++; if (g_takes) g_me = g_a[1]; break;
     case 0xE2DA35F466854298ull: g_ret[0] = g_car; break;
     case 0x066C9A3A33F10EBFull: g_deleted++; break;
     case 0x6471F11FF69D8A77ull: ent(g_me); break;
@@ -129,7 +139,7 @@ int main() {
     g_img = (uint8_t*)VirtualAlloc(nullptr, kSize, MEM_RESERVE, PAGE_EXECUTE_READWRITE);
     VirtualAlloc(g_img + 0x1000, 0x1000, MEM_COMMIT, PAGE_EXECUTE_READWRITE);
     memcpy(g_img + 0x1000, "\x48\x83\xEC\x28\xFF\xD2\x48\x83\xC4\x28\xC3", 11);
-    for (u64 r : {0x3C0DDB0, 0x4BD0030, 0x4BD0580, 0x4BD0200, 0x4BD1E10, 0x4BCCC30, 0x3CD4730, 0x4503560, 0x4502DA0}) VirtualAlloc(g_img + r, 64, MEM_COMMIT, PAGE_EXECUTE_READWRITE);
+    for (u64 r : {0x3C0DDB0, 0x4BD0030, 0x4BD0580, 0x4BD0200, 0x4BD1E10, 0x4BCCC30, 0x3CD4730, 0x4503560, 0x4502DA0, 0x4BCF600, 0x4BCF540, 0x4BCF5A0, 0x4BCA980}) VirtualAlloc(g_img + r, 64, MEM_COMMIT, PAGE_EXECUTE_READWRITE);
     uint8_t* code = g_img + 0x7CD4B0;
     VirtualAlloc(code, 64, MEM_COMMIT, PAGE_EXECUTE_READWRITE);
     memcpy(code, "\x48\x8B\x05\0\0\0\0\x48\x89\x1E\x48\x8D\x88\xFF\xFF\x1F\x00\x48\x39\xD8\x0F\x96\xC0\x48\x39\xD9\x0F\x93\xC1\x20\xC1\x80\xF9\x01\x75\0\x48\x2B\x35\0\0\0\0", 43);
@@ -179,7 +189,7 @@ int main() {
     }
     PartnerCover p(log);
     p.start(nullptr);
-    CHECK(g_hooks.size() == 9);
+    CHECK(g_hooks.size() == 13);
     const u64 dead = 0x3C0DDB0, pc = 0x4BD1E10, state = 0x4BCCC30;
     p.tick(true); g_dead = true;
     CHECK(!ask(dead, 2) && !ask(pc, 1002) && !ask(state, 2) && ask(dead, 1));  // Lucia's death is hidden, Jason's never
@@ -194,6 +204,7 @@ int main() {
     // The hospital.
     Entity lucia; lucia.a = 2; lucia.b = 5;
     PartnerHospital h(log);
+    h.sendAmbulance(false);  // first without
     unsigned long long n = 1000000;
     auto silent = [&](int who) { return g_off[who][0] && g_off[who][1] && g_off[who][2] && !g_talks[who]; };
     auto speaks = [&] { return !g_off[2][0] && !g_off[2][1] && !g_off[2][2]; };
@@ -213,8 +224,22 @@ int main() {
     h.tick(true, lucia, 0xD058819F, 14, 3, n += 26000); CHECK(!g_visible);
     h.leave("a mission"); CHECK(back());
     h.tick(true, lucia, 0xD058819F, 14, 3, n += 250); g_hp = 10; h.tick(true, lucia, 0xD058819F, 15, 3, n += 250); CHECK(h.away());
-    g_me = 2; h.frame(); CHECK(back()); g_me = 1;  // the player swapped after all
+    // The player becomes the partner after all: control goes back, and the stay goes on.
+    Entity jason; jason.a = 1; jason.b = 5;
+    g_me = 2; g_switching = true; h.frame(); h.tick(true, jason, 0x072B3FF4, 15, 3, n += 250); h.tick(true, jason, 0x072B3FF4, 15, 3, n += 1000); CHECK(h.away() && !g_handed);
+    g_switching = false; h.tick(true, jason, 0x072B3FF4, 15, 3, n += 250); CHECK(g_handed == 1 && g_me == 1 && h.away());
+    h.tick(true, lucia, 0xD058819F, 15, 3, n += 250); CHECK(h.away() && g_handed == 1);
+    g_me = 2; g_takes = false; for (int i = 0; i < 40; i++) h.tick(h.away(), jason, 0x072B3FF4, 15, 3, n += 500);
+    CHECK(g_handed == 5 && back()); g_me = 1; g_takes = true;  // the game will not: the stay ends, nobody is stuck
+    auto hurt = [&](unsigned k) { h.tick(true, lucia, 0xD058819F, k - 1, 3, n += 250); h.tick(true, lucia, 0xD058819F, k - 1, 3, n += 250); g_hp = 10; h.tick(true, lucia, 0xD058819F, k, 3, n += 250); CHECK(h.away()); };
+    hurt(16); h.swapBegan(n); h.tick(true, lucia, 0xD058819F, 16, 3, n += 13000); CHECK(h.away());  // came to nothing
+    h.swapBegan(n); g_switching = true; h.tick(true, lucia, 0xD058819F, 16, 3, n += 11000); CHECK(h.away());
+    h.tick(true, lucia, 0xD058819F, 16, 3, n += 2000); CHECK(back()); g_switching = false;  // stuck: give way
     // With a double: it dies, and the lead is whole and out of sight.
+    h.sendAmbulance(true);
+    g_hp = 180; g_state = 1; h.tick(true, lucia, 0xD058819F, 16, 3, n += 250); h.tick(true, lucia, 0xD058819F, 16, 3, n += 250); g_hp = 10; h.tick(true, lucia, 0xD058819F, 17, 3, n += 250);
+    h.tick(true, lucia, 0xD058819F, 17, 3, n += 26000); CHECK(h.away() && g_visible);  // knocked out: they wait for the ambulance
+    h.tick(true, lucia, 0xD058819F, 17, 3, n += 9000); CHECK(h.away() && !g_visible); h.leave("x"); CHECK(back());  // none comes
     g_refuse = false; g_hp = 180; g_state = 1; g_seen = true; g_notes = 0;
     h.tick(true, lucia, 0xD058819F, 20, 3, n += 60000); CHECK(!g_made);
     h.tick(true, lucia, 0xD058819F, 21, 3, n += 250); CHECK(g_made == 1 && !g_double.visible && !g_double.solid && g_double.frozen && !h.away());
@@ -241,6 +266,22 @@ int main() {
     CHECK(h.away() && g_made == 5 && g_deleted == 5 && g_state == 3); h.leave("x"); CHECK(back() && !g_outfits);
     g_off[2][1] = true; h.tick(true, lucia, 0xD058819F, 27, 3, n += 60000); g_hp = 5; h.tick(true, lucia, 0xD058819F, 28, 3, n += 250);
     CHECK(h.away() && silent(2)); h.leave("x"); CHECK(!g_off[2][0] && g_off[2][1] && !g_off[2][2]);  // what the game had off stays off
+    // Shots: an arm first, then the head, which kills at once. The body takes both.
+    g_naked = false; g_off[2][1] = false; g_hp = 180;
+    h.tick(true, lucia, 0xD058819F, 28, 3, n += 60000); h.tick(true, lucia, 0xD058819F, 28, 3, n += 250);
+    g_bone = 40269; g_hp = 150; h.tick(true, lucia, 0xD058819F, 29, 3, n += 250); CHECK(!h.away());
+    g_bone = 31086; g_hp = 120; h.tick(true, lucia, 0xD058819F, 30, 3, n += 250); CHECK(h.away() && g_double.hp == 0 && !g_shots);
+    for (int i = 0; i < 4; i++) h.frame(); CHECK(g_shots == 1 && g_shotBone == 40269);
+    for (int i = 0; i < 9; i++) h.frame(); CHECK(g_shots == 2 && g_shotBone == 31086);
+    std::vector<Entity> ours; h.ours(ours); CHECK(ours.size() == 1 && ours[0].a == 9);
+    h.leave("x"); g_bone = 0;
+    // The swap buttons.
+    auto button = [&](u64 rva) { u64 a[2] = {0, g_down}, r[2] = {}; Context k{a, r, 2, 1}; ((void (*)(Context*, void*))(g_img + 0x1000))(&k, g_hooks.at(rva)); return r[0]; };
+    for (u64 rva : {0x4BCF600, 0x4BCF540, 0x4BCF5A0, 0x4BCA980}) {
+        g_down = 0x799A5B50; CHECK(button(rva) == 1);
+        PartnerCover::noSwap(true); CHECK(!button(rva)); g_down = 0xA081CCED; CHECK(!button(rva));
+        g_down = 0x8FFC75D6; CHECK(button(rva) == 1); PartnerCover::noSwap(false);
+    }
     p.tick(true); g_dead = true; CHECK(ask(0x4503560, 2) == 1); CHECK(!ask(0x4502DA0, 0xD058819F) && !PartnerCover::swapAsked());
     PartnerCover::noSwap(true); CHECK(ask(0x4502DA0, 0xD058819F) == 1 && !ask(0x4502DA0, 0x072B3FF4) && !PartnerCover::swapAsked());
     CHECK(ask(0x4503560, 1) && !PartnerCover::swapAsked());

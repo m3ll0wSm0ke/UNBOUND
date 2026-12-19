@@ -1,0 +1,99 @@
+// Ambulance on a made-up street.
+#include "../unbound/ambulance.h"
+#include <cmath>
+#include <cstdio>
+#include <map>
+using namespace unbound;
+typedef uint64_t u64;
+static int g_fail, g_run;
+#define CHECK(x) do { g_run++; if (!(x)) { g_fail++; printf("FAILED line %d: %s\n", __LINE__, #x); } } while (0)
+struct T { float x = 0, y = 0; int hp = 200; bool seated = false, blocked = false, walks = false; };
+static std::map<u64, T> g_w;  // 1 player, 2 body, then what is made
+static u64 g_next = 10, g_id, g_ret[16], g_car;
+static std::vector<u64> g_a;
+static bool g_road, g_visible, g_refuse, g_siren, g_wander;
+static int g_doors, g_freed, g_deleted;
+static float g_speed;
+static u64 born(Vector3 p) { T t; t.x = p.x; t.y = p.y; g_w[++g_next] = t; return g_next; }
+VH_API BOOL spawnVehicle(uint64_t, Vector3 p, float, Vehicle* o) { o->a = g_car = born(p); o->b = 5; return TRUE; }
+VH_API BOOL spawnPed(uint64_t, Vector3 p, float, Ped* o) { if (g_refuse) return FALSE; o->a = born(p); o->b = 5; return TRUE; }
+VH_API void nativeInit(u64 id) { g_id = id; g_a.clear(); }
+VH_API void nativePush64(u64 c) { g_a.push_back(c); }
+VH_API u64* nativeCall() {
+    memset(g_ret, 0, sizeof g_ret);
+    const u64 a = g_a.empty() ? 0 : g_a[0];
+    const auto it = g_w.find(a);
+    T* t = it == g_w.end() ? nullptr : &it->second;
+    switch (g_id) {
+    case 0x6471F11FF69D8A77ull: g_ret[0] = 1; g_ret[1] = 5; break;
+    case 0xD1F0E9882BD42914ull: g_ret[0] = t != nullptr; break;
+    case 0x6C660BB25792A0F9ull: memcpy(g_ret, &t->x, 4); memcpy((char*)g_ret + 4, &t->y, 4); break;
+    case 0x34DBCCABDC3002B3ull: {  // a road along y = 10
+        float v[4];
+        memcpy(v, g_a.data(), 16);
+        float* const p = (float*)g_a[2];
+        p[0] = v[0]; p[1] = 10.f;
+        *(float*)g_a[3] = 90.f;
+        g_ret[0] = g_road;
+        break;
+    }
+    case 0x05D67639D16BE4A0ull: g_ret[0] = g_visible; break;
+    case 0x272487E09EC3EA2Aull: g_ret[0] = g_visible; break;
+    case 0x158C3F087DC97878ull: g_ret[0] = (u64)t->hp; break;
+    case 0x18AFB44582A4E077ull: g_ret[0] = t->hp <= 0; break;
+    case 0xF09D8C864792D64Eull: g_ret[0] = 1; break;
+    case 0xE2DA35F466854298ull: g_ret[0] = t->seated; break;
+    case 0x61E3F9C208A4F29Dull: case 0xB92F63573DF1AF55ull: t->seated = true; t->walks = false; break;
+    case 0x5B6F41FD2C24319Eull: t->seated = false; break;
+    case 0x9268240B607556B2ull: t->blocked = (g_a[2] & 0xFF) != 0; break;
+    case 0x1B9107B9A2DDFF65ull: g_siren = true; break;
+    case 0x14F2E77D95F8EDBAull: CHECK(g_a[2] == 2); t->walks = true; break;
+    case 0x5ACC207E04945AEFull: memcpy(g_ret, &g_speed, 4); break;
+    case 0x5B98DBEDAAF31C6Dull: g_doors++; break;
+    case 0xE02F15F695C3DB46ull: g_doors--; break;
+    case 0x62CC82FFB7FEBD6Aull: g_wander = true; break;
+    case 0x9A6288581D5D55D0ull: CHECK(t->seated && g_a[2] == g_car); break;
+    case 0xC9AB631CDA6A22BDull: case 0xBE729DC69D64058Bull: g_freed++; break;
+    case 0x066C9A3A33F10EBFull: case 0x73B58F071DF56F62ull: g_deleted++; g_w.erase(*(u64*)a); break;
+    }
+    return g_ret;
+}
+static Entity body() { Entity e; e.a = 2; e.b = 5; return e; }
+static void world() {
+    g_w.clear(); g_w[1] = T{}; g_w[1].x = 3; g_w[2] = T{};
+    g_road = true; g_visible = g_refuse = g_siren = g_wander = false; g_doors = g_freed = g_deleted = 0; g_speed = 10;
+}
+int main() {
+    Logger log;
+    Ambulance a(log);
+    unsigned long long t = 100000;
+    auto run = [&](int ms) { for (int i = 0; i < ms; i += 250) a.tick(t += 250); };
+    std::vector<Entity> crew;
+    auto send = [&] { world(); a.call(body(), t); run(9000); crew.clear(); a.crew(crew); CHECK(crew.size() == 2 && a.working()); };
+    // All goes well.
+    world(); a.call(body(), t); run(7000); CHECK(a.working() && g_w.size() == 2);
+    send(); CHECK(g_w.size() == 5 && g_siren && std::fabs(g_w[g_car].x) > 50 && g_w[crew[0].a].seated && g_w[crew[1].a].blocked);
+    g_w[g_car].x = 5; run(250); CHECK(g_doors == 2 && !g_w[crew[0].a].seated);
+    for (auto& m : crew) g_w[m.a].x = 5, g_w[m.a].y = 10;
+    run(500); CHECK(g_w[crew[0].a].walks && a.working());
+    g_w[crew[1].a].x = g_w[crew[1].a].y = 1; run(250); run(6500); CHECK(!a.taken() && a.working());
+    run(1000); CHECK(a.taken() && !a.taken() && !a.working()); g_w.erase(2);
+    run(500); CHECK(g_wander && !g_doors);
+    g_visible = true; g_w[g_car].x = 150; run(1000); CHECK(!g_deleted);
+    g_visible = false; run(250); CHECK(g_deleted == 3 && g_w.size() == 1);
+    // No road, or only one in plain view, or the game makes no medics: given up, the body is the caller's again.
+    world(); g_road = false; a.call(body(), t); run(40000); CHECK(!a.working() && !a.taken() && g_w.size() == 2);
+    world(); g_visible = true; a.call(body(), t); run(40000); CHECK(!a.working() && g_w.size() == 2);
+    world(); g_refuse = true; a.call(body(), t); run(9000); CHECK(!a.working() && g_w.size() == 2 && g_deleted == 1);
+    // Shot at: they are let go, and may react.
+    send(); g_w[crew[0].a].hp = 150; run(250);
+    CHECK(!a.working() && g_freed == 3 && !g_deleted && !g_w[crew[0].a].blocked && !g_w[crew[1].a].blocked);
+    // It never gets there; it gets there and the medics do not.
+    send(); g_visible = true; run(100000); CHECK(!a.working() && !a.taken() && g_freed == 3);
+    send(); g_w[g_car].x = 0; run(250); g_w[crew[0].a].x = g_w[crew[1].a].x = 60; run(46000); CHECK(!a.working() && !a.taken() && g_freed == 3);
+    // A mission: everything gone at once. The body gone: no more work.
+    send(); a.remove("mission"); CHECK(g_deleted == 3 && g_w.size() == 2 && !a.working());
+    send(); g_w.erase(2); run(250); CHECK(!a.working() && g_freed == 3);
+    printf("ambulance: %d checks, %d failed\n", g_run, g_fail);
+    return g_fail != 0;
+}

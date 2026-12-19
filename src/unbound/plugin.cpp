@@ -10,13 +10,14 @@
 #include "files.h"
 #include "hospital.h"
 #include "log.h"
+#include "places.h"
 #include "state.h"
 #include "inspector.h"
 #include "story.h"
 #include "weapons.h"
 #include <memory>
 using namespace unbound;
-static constexpr const char* kVersion = "0.6.5-dev";
+static constexpr const char* kVersion = "0.6.6-dev";
 static constexpr uint32_t kGameBuild = 1794606036;  // Xbox Series 1.0.2.1
 static constexpr uint32_t kMinHook = 0x001100;      // 0.17.0 (0xMMmmpp)
 static HMODULE g_module;
@@ -32,7 +33,9 @@ static struct { const char* label; bool Config::*field; int page = 0, item = -1;
     {"Allow melee there", &Config::weaponMelee}, {"Log weapon blocks", &Config::weaponLog},
     {"Protected story characters can die", &Config::storyKillable},
     {"Bring back someone I killed when a mission asks for them", &Config::storyRecovery},
-    {"Engine level (after a restart)", &Config::engineLevel}, {"Partner goes to hospital instead of WASTED", &Config::partnerCover}};
+    {"Engine level (after a restart)", &Config::engineLevel}, {"Partner goes to hospital instead of WASTED", &Config::partnerCover},
+    {"Run and sprint there", &Config::placeMovement}, {"People there notice and can be killed", &Config::placePeople},
+    {"An ambulance fetches your partner", &Config::ambulance}};
 
 static CompanionUnlock g_companion(g_log);
 static WeaponFreedom g_weapons(g_log);
@@ -43,6 +46,7 @@ static std::vector<Act> g_acts;  // asked for in the menu, done by the script be
 static StoryClock g_clock(g_log);
 static PartnerCover g_cover(g_log);
 static PartnerHospital g_hospital(g_log);
+static PlaceFreedom g_places(g_log);
 static int g_hospitalItem = -1;
 static constexpr int kMinutes[] = {1, 3, 5, 10};
 static int minutesIndex() {
@@ -50,7 +54,7 @@ static int minutesIndex() {
     return 0;
 }
 static void onHurt(int, int, int, void*) { g_companion.hurt(); }
-static void onUnload() { g_clock.stop(); g_hospital.leave("unload"); g_engine.body({}, {}); g_cover.restore("unload"); g_companion.restore("unload"); g_weapons.restore("unload"); g_story.restore("unload"); g_inspector.restore(); g_engine.restore("unload"); }
+static void onUnload() { g_clock.stop(); g_hospital.leave("unload"); g_engine.body({}, {}); g_cover.restore("unload"); g_companion.restore("unload"); g_weapons.restore("unload"); g_places.restore("unload"); g_story.restore("unload"); g_inspector.restore(); g_engine.restore("unload"); }
 static void onAct(int, int, int, void* ctx) { if (g_acts.size() < 8) g_acts.push_back((Act)(intptr_t)ctx); }
 static void onReport(int, int, int, void*) { g_weapons.report(); g_engine.report(); showNotification("UNBOUND: weapon report written to the log"); }
 
@@ -154,6 +158,7 @@ static void scriptMain() {
     if (r == ReadResult::Missing) saveConfig();
     if (g_config.engineLevel) g_engine.start(g_module);
     else g_log.info("engine: switched off in the settings; script level only");
+    if (g_engine.active()) g_places.start(g_module);
     if (g_engine.active()) g_cover.start(g_module);  // the same proof that the addresses fit
     g_state = std::make_unique<StateStore>(g_dir + L"\\state.dat");
     static const char* const kNames[] = {"empty", "loaded", "recovered from a backup", "damaged: starting empty",
@@ -165,10 +170,13 @@ static void scriptMain() {
     addToggles(g_page, 9, 9);
     add(g_page, VH_ITEM_ACTION, "Reset configuration", onResetConfig);
     const int freedom = subPage("UNBOUND: NPC freedom"), weapons = subPage("UNBOUND: Weapons"), people = subPage("UNBOUND: NPC inspector");
-    addToggles(weapons, 3, 6);
+    addToggles(weapons, 3, 5);
+    addToggles(weapons, 11, 12);
+    addToggles(weapons, 6, 6);
     add(weapons, VH_ITEM_ACTION, "Report: why can't I use a weapon here?", onReport);
     addToggles(freedom, 7, 8);
     addToggles(freedom, 10, 10);
+    addToggles(freedom, 13, 13);
     static constexpr struct { Act act; const char* label; } kActs[] = {
         {Act::SelectAimed, "Choose whom I aimed at"}, {Act::SelectNearest, "Choose the nearest person"}, {Act::Inspect, "Inspect"},
         {Act::Freeze, "Freeze"}, {Act::Unfreeze, "Unfreeze"}, {Act::Killable, "Lift their protection"}, {Act::Flee, "Flee from me"},
@@ -191,7 +199,7 @@ static void scriptMain() {
     unloadHandlerRegister(g_module, onUnload);
     applyConfig();
     g_log.info("ready");
-    showNotification("UNBOUND 0.6.5-dev loaded");
+    showNotification("UNBOUND 0.6.6-dev loaded");
     bool wasFree = false;
     Story story_ = Story::Unknown;
     Entity player;
@@ -207,10 +215,8 @@ static void scriptMain() {
         // With the engine's help, Standard leaves the partner in the player's group, so they can keep following.
         const bool cover = freeRoam && g_config.partnerCover && g_config.companionMode != kOff && g_engine.active();
         if (!cover) g_hospital.leave(freeRoam ? "switched off" : "mission, loading or off");
-        if (PartnerCover::swapAsked() && g_hospital.away()) {
-            g_hospital.leave("a swap has begun");  // holding it back would leave the player stuck
-            showNotification("UNBOUND: your partner left hospital early");
-        }
+        if (PartnerCover::swapAsked()) g_hospital.swapBegan(now);
+        g_hospital.sendAmbulance(g_config.ambulance);
         g_hospital.frame();
         const bool away = g_hospital.away();  // protected again while they are down
         PartnerCover::noSwap(away);
@@ -224,7 +230,7 @@ static void scriptMain() {
         }
         wasFree = freeRoam;
         g_cover.frame(cover);
-        g_engine.set({freeRoam && g_config.weaponZones, g_config.weaponFiring, g_config.weaponMelee, mode != kOff, story, cover});
+        g_engine.set({freeRoam && g_config.weaponZones, g_config.weaponFiring, g_config.weaponMelee, mode != kOff, story, cover, g_config.placePeople});
         if (now >= workAt) {
             workAt = now + 250;
             g_companion.update(level);
@@ -235,10 +241,14 @@ static void scriptMain() {
         g_engine.body(g_hospital.body(), PLAYER::PLAYER_PED_ID());
         if (level) g_companion.observe();
         g_weapons.update({g_config.weaponZones, g_config.weaponFiring, g_config.weaponMelee, g_config.weaponLog}, freeRoam, now);
+        std::vector<Entity> made = g_inspector.clones();  // people of ours, to be left alone
+        g_hospital.ours(made);
+        const bool places = freeRoam && g_config.weaponZones && g_engine.active();
+        g_places.update({places && g_config.placeMovement, places && g_config.placePeople, story}, made, now);
         if (now >= storyAt) {
             storyAt = now + 1000;
             g_story.recover(g_config.enabled && g_config.storyRecovery && st == Story::Held);
-            g_story.update(story, g_inspector.clones());
+            g_story.update(story, made);
         }
         if (g_config.enabled) {
             g_inspector.track(now);

@@ -6,13 +6,15 @@ namespace unbound {
 namespace {
 struct Context { uint64_t *args, *ret; int32_t argc, retc; };  // what a native's handler is given (ViceHook, core.h)
 typedef void (*Handler)(Context*);
-constexpr int kCount = 9, kState = 5, kSwap = 7, kBusy = 8;
+constexpr int kCount = 13, kState = 5, kSwap = 7, kBusy = 8, kPad = 9;  // from kPad on: the swap buttons, not a person
+constexpr uint32_t kWheel = 0x799A5B50, kSwitch = 0xA081CCED;  // INPUT_CHARACTER_WHEEL, INPUT_SWITCH_CHARACTER
 // The handlers scripts learn of a death through, with their addresses in build 1.0.2.1 (ViceHook's native table).
 constexpr struct { const char* name; uint32_t rva; } kAsk[kCount] = {
     {"IS_ENTITY_DEAD", 0x3C0DDB0}, {"IS_PED_DEAD_OR_DYING", 0x4BD0030}, {"IS_PED_FATALLY_INJURED", 0x4BD0580},
     {"IS_PED_DYING", 0x4BD0200}, {"IS_PERSISTENT_CHARACTER_DEAD", 0x4BD1E10}, {"GET_PED_HEALTH_STATE", 0x4BCCC30},
     {"IS_PED_INCAPACITATED", 0x3CD4730}, {"IS_PROTAGONIST_PED_READY_FOR_SWITCH", 0x4503560},
-    {"IS_IN_USE_STORY_CHARACTER", 0x4502DA0}};
+    {"IS_IN_USE_STORY_CHARACTER", 0x4502DA0}, {"IS_CONTROL_PRESSED", 0x4BCF600}, {"IS_CONTROL_JUST_PRESSED", 0x4BCF540},
+    {"IS_CONTROL_JUST_RELEASED", 0x4BCF5A0}, {"GET_CONTROL_NORMAL", 0x4BCA980}};
 Handler g_original[kCount];
 std::atomic<uint32_t> g_told[kCount];
 std::atomic<bool> g_on{false}, g_noSwap{false}, g_swapAsked{false};
@@ -22,6 +24,12 @@ uint64_t g_base, g_end;
 
 void answer(int i, Context* c, uint64_t caller) {
     g_original[i](c);
+    if (i >= kPad) {  // while they are in hospital the swap buttons are never down for the game's scripts
+        if (!g_noSwap || !c || !c->args || !c->ret || c->argc < 2 || caller < g_base || caller >= g_end) return;
+        const uint32_t input = (uint32_t)c->args[1];
+        if ((input == kWheel || input == kSwitch) && (uint32_t)c->ret[0]) { c->ret[0] = 0; g_told[i]++; }
+        return;
+    }
     if (!g_on.load(std::memory_order_acquire) || caller < g_base || caller >= g_end) return;  // plugins hear the truth
     if (!c || !c->args || !c->ret || c->argc < 1) return;
     if (i == kBusy) {  // the swap gives up at once when the other lead is busy
@@ -33,7 +41,7 @@ void answer(int i, Context* c, uint64_t caller) {
     if (c->argc < 2) return;
     const uint64_t a = c->args[0], b = c->args[1];
     if (!a || !((a == g_who[0] && b == g_who[1]) || (a == g_who[2] && b == g_who[3]))) return;
-    if (i == kSwap) {  // a swap is under way and holds the player until this is true: never say no, end the stay instead
+    if (i == kSwap) {  // a swap is under way and holds the player until this is true: never say no, hand control back afterwards
         if (g_noSwap) g_swapAsked = true;
         return;
     }
@@ -43,7 +51,8 @@ void answer(int i, Context* c, uint64_t caller) {
     g_told[i]++;
 }
 template <int I> void hook(Context* c) { answer(I, c, (uint64_t)_ReturnAddress()); }
-const Handler kHooks[kCount] = {hook<0>, hook<1>, hook<2>, hook<3>, hook<4>, hook<5>, hook<6>, hook<7>, hook<8>};
+const Handler kHooks[kCount] = {hook<0>, hook<1>, hook<2>, hook<3>, hook<4>, hook<5>, hook<6>, hook<7>, hook<8>,
+                                 hook<9>, hook<10>, hook<11>, hook<12>};
 
 // What the scripts do about a death, for the log: whose it was, and which call ends the game.
 constexpr struct { uint64_t id; const char* name; } kWatch[] = {
@@ -103,7 +112,7 @@ void PartnerCover::tick(bool on) {
     for (int i = 0; i < kCount; i++)
         if (const uint32_t t = g_told[i].exchange(0); t && lines_ < 400) {
             static bool said[kCount];
-            if (!said[i]) { said[i] = true; lines_++; log_.info("cover: %s about the partner: told %s (%u times so far)", kAsk[i].name, i == kBusy ? "yes" : "no", t); }
+            if (!said[i]) { said[i] = true; lines_++; log_.info("cover: %s about the %s: told %s (%u times so far)", kAsk[i].name, i >= kPad ? "swap buttons" : "partner", i == kBusy ? "yes" : "no", t); }
         }
     if (!ready_ || !on || !exists(me)) { g_on = false; return; }
     for (uint32_t lead : {0x072B3FF4u, 0xD058819Fu}) {  // player_jason, player_lucia

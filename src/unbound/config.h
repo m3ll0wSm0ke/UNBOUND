@@ -11,6 +11,7 @@ struct Config {
     bool weaponLog = true;   // while in development
     bool storyKillable = true, storyRecovery = true;
     bool partnerCover = true;
+    bool placeMovement = true, placePeople = true, ambulance = true;
     bool engineLevel = true;  // read at start-up only
     int companionMode = 1;  // 0 off, 1 standard, 2 maximum
     int hospitalMinutes = 3;  // 1 to 60

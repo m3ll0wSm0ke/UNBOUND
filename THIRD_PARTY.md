@@ -3,6 +3,8 @@
 - `src/unbound/engine.cpp`: adapted from Classic Mode of BBC Mods (https://github.com/fxceless/bbc-mods), GPL-3.0-or-later. See LICENSE.
 - `sdk/`: the ViceHook 0.17.0 SDK. `sdk/inc/natives.h` is made from the GTA VI NativeDB of ScriptHook VI (CC BY 4.0). See `sdk/LICENSE` and `sdk/NOTICE.md`.
 - The download also holds the unchanged `ViceHook.dll` and `ViceMenu.asi` of ViceHook 0.17.0, with their licence and notices.
+- `src/unbound/adults.h`: keys made by `tools/gen_adults.py` from the people model names in Kerosene
+  (https://github.com/ACDevkit/Kerosene), MIT, Copyright (c) 2026 ACDevkit and the Kerosene contributors. The licence text is the one below.
 - `src/unbound/clock.cpp`: the story runner's layout is from ViceHook (https://github.com/0x000NULL/vicehook), under this licence:
 
 MIT License

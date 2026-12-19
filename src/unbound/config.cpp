@@ -7,7 +7,8 @@ static const struct { const char* key; bool Config::*field; } kKeys[] = {
     {"enabled", &Config::enabled}, {"debug_logging", &Config::debugLogging}, {"diagnostic_mode", &Config::diagnosticMode},
     {"weapon_zones", &Config::weaponZones}, {"weapon_zones_firing", &Config::weaponFiring}, {"weapon_zones_melee", &Config::weaponMelee},
     {"weapon_log", &Config::weaponLog}, {"story_killable", &Config::storyKillable}, {"story_recovery", &Config::storyRecovery},
-    {"engine_level", &Config::engineLevel}, {"partner_no_wasted", &Config::partnerCover}};
+    {"engine_level", &Config::engineLevel}, {"partner_no_wasted", &Config::partnerCover},
+    {"place_movement", &Config::placeMovement}, {"place_people", &Config::placePeople}, {"ambulance", &Config::ambulance}};
 static std::string trim(const std::string& s) {
     const size_t a = s.find_first_not_of(" \t\r\n"), b = s.find_last_not_of(" \t\r\n");
     return a == std::string::npos ? "" : s.substr(a, b - a + 1);

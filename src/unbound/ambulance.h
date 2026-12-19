@@ -1,0 +1,32 @@
+// Ambulance: drives up for someone who lies dead or knocked out, two medics tend to them, and they leave with it.
+// The body itself is put away by the caller once taken() says so. Whatever goes wrong (no road, stuck, a medic attacked),
+// the crew is let go and the caller falls back on its own way. Script thread only.
+#pragma once
+#include "natives.h"
+#include "log.h"
+#include <vector>
+namespace unbound {
+class Ambulance {
+public:
+    explicit Ambulance(Logger& log) : log_(log) {}
+    void call(const Entity& body, unsigned long long now);  // it sets off a little later
+    void tick(unsigned long long now);                      // a few times a second; may wait some frames
+    bool working() const { return step_ > Idle && step_ < Boarding; }  // the body is still theirs to fetch
+    bool taken() { const bool t = taken_; taken_ = false; return t; }  // once
+    void remove(const char* why);                           // all of it gone at once
+    void crew(std::vector<Entity>& out) const { for (const Entity& m : medics_) if (m.valid()) out.push_back(m); }
+private:
+    enum Step { Idle, Called, Driving, Walking, Tending, Boarding, Leaving };
+    void go(Step s, unsigned long long now);
+    bool start();
+    void letGo(const char* why);  // they become ordinary people again
+    bool hurt() const;
+    Logger& log_;
+    Entity body_, car_, medics_[2];
+    Vector3 stop_;
+    int health_[2] = {};
+    bool walking_ = false, taken_ = false;
+    Step step_ = Idle;
+    unsigned long long at_ = 0, next_ = 0;  // when this step began; the next try to find a road
+};
+}

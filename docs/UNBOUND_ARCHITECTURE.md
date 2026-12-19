@@ -1,4 +1,4 @@
-# UNBOUND architecture (0.6.3-dev)
+# UNBOUND architecture (0.6.6-dev)
 
 One plugin, one dependency (ViceHook), no other mod needed.
 
@@ -13,6 +13,8 @@ One plugin, one dependency (ViceHook), no other mod needed.
 | Story clock | `clock.*` | free roam or mission, without freezing the game |
 | WASTED cover | `cover.*` | tells scripts the partner is alive in free roam |
 | Hospital | `hospital.*` | the partner's double, the stay, the swap lock |
+| Ambulance | `ambulance.*` | fetches whoever lies there; used by the hospital |
+| Calm places | `places.*`, `adults.h` | running, reactions and killable adults where the game restricts weapons |
 | NPC inspector and copies | `inspector.*` | one chosen person |
 | Integrations | - | not built |
 
@@ -23,7 +25,7 @@ One plugin, one dependency (ViceHook), no other mod needed.
 - "In a restricted place" = the game restricted the player's weapons there within the last 2 seconds.
 - Someone the player goes for is remembered (32 at most) with what was lifted. What the game sets on them meanwhile is
   remembered too. Both are put back by `tick()`.
-- Left alone: non-combatants (the game's own mark), vehicle theft, jump and climb rules, other people's weapons.
+- Left alone: non-combatants (the game's own mark; known adults in calm places excepted), vehicle theft, jump and climb rules, other people's weapons.
 - Not put back when switched off: the safe zone's ban flag on the player, until the game sets it again.
 
 ## Weapon zones

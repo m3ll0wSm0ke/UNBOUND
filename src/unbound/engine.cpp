@@ -5,7 +5,7 @@
 // are answered are its work. Rewritten in C++ and changed for UNBOUND by m3ll0w, 2026-12-18:
 //  - only in free roam; area rules only where the player really is in a restricted place;
 //  - a person's protection is lifted only once the player goes for them, is remembered, and is given back;
-//  - people the game marks as non-combatants, vehicle theft and the jump and climb rules are left alone;
+//  - people the game marks as non-combatants (except known adults in calm places), vehicle theft and the jump and climb rules are left alone;
 //  - the friend test is hooked once and told apart by caller, instead of by patching each call.
 // This program is free software under the GNU General Public License, version 3 or later; see LICENSE.
 //
@@ -23,10 +23,12 @@ typedef uint32_t u32;
 typedef uint64_t u64;
 typedef uintptr_t Ptr;
 u8* g_base;
-enum : u32 { kZones = 1, kFiring = 2, kMelee = 4, kPartner = 8, kStory = 16, kMercy = 32, kPeople = kPartner | kStory };
+enum : u32 { kZones = 1, kFiring = 2, kMelee = 4, kPartner = 8, kStory = 16, kMercy = 32, kAdultsToo = 64, kPeople = kPartner | kStory };
 std::atomic<u32> g_on{0};
 constexpr u32 kNoBody = ~0u;         // 0 is a real person: Lucia was 00000
 std::atomic<u32> g_body{kNoBody};    // the double that died in the partner's place
+// People whose model is known to be an adult's; stored as ~id, 0 is free. Filled by the script thread.
+std::atomic<u32> g_adults[1024];
 thread_local int t_ours;     // inside a call of our own: every hook passes through
 thread_local int t_grading;  // inside the lock-on's threat test
 struct Ours { Ours() { t_ours++; } ~Ours() { t_ours--; } };
@@ -69,6 +71,7 @@ constexpr u32 kIsLocal = 0x4DA28F0, kIsLead = 0x0E8D610, kIsDead = 0x4E23920, kR
     kTargetingBlocked = 0x0D1B500, kPlayerPed = 0xAB56E38, kIsFriendly = 0x4FE0120, kAreaBit = 0x4F68BD0;
 // CPed* of a script's ped reference, the one the ped natives use. Address and bytes as in Kerosene's notes.
 constexpr u32 kPedOf = 0x526E340;
+bool g_canResolve;
 constexpr char kPedOfBytes[] = "\x56\x48\x83\xEC\x20\xE8\x86\x8F\x1C\xFB\x48\x85";
 u32 idOf(Ptr e) { return rd<u32>(e + 0x9C); }
 u32 shortId(Ptr e) { return idOf(e) & 0x1FFFF; }
@@ -121,11 +124,17 @@ bool nonCombatant(Ptr t) {
     const u32 r = oCannotFireAtPed ? oCannotFireAtPed(me, t, 1) : at<u32>(kCannotFireAtPed, me, t, (u8)1);
     return (r & 0xFF) == 0x19;
 }
+bool knownAdult(Ptr t) {
+    const u32 v = ~idOf(t);
+    for (u32 i = 0; i < 8; i++) if (g_adults[(v * 0x9E3779B1u >> 22) + i & 1023].load(std::memory_order_relaxed) == v) return true;
+    return false;
+}
 // Someone whose protection the owner's settings lift.
 bool open(Ptr t) {
     const u32 r = on();
     if (!r || !isPed(t) || t == player() || isMe(t)) return false;
     if (isBody(t)) return true;  // dead, and nobody's friend any more, also while the partner is protected
+    if ((r & kAdultsToo) && inZone() && knownAdult(t)) return alive(t);  // marked as a non-combatant or not
     return (r & kPeople) && (r & (isLeadPed(t) ? kPartner : kStory)) && alive(t) && !nonCombatant(t);
 }
 // Also anyone ordinary in a restricted place.
@@ -447,7 +456,7 @@ constexpr struct { u32 hash, rule; } kInputs[] = {
     {0x07CE1E61, kFiring}, {0xF84FA74F, kZones}, {0xB238FE0B, kZones}, {0x09ADD391, kZones}, {0xAC4BD4F1, kZones}, {0xE30CD707, kZones},
     {0x73846677, kFiring}, {0x733901F3, kFiring}, {0x50BA1A77, kFiring}, {0xD7CAFCEF, kZones}, {0xF4330038, kFiring}, {0xEE2804D0, kZones},
     {0x27AD4433, kFiring}, {0x889A626F, kZones}, {0x0C97BAC7, kZones}, {0x215BD5F2, kMelee}, {0x72C288E6, kMelee}, {0xB5EEEFB7, kMelee},
-    {0x6070D032, kZones}};
+    {0x6070D032, kZones}, {0x8FFC75D6, kZones}};  // the last: INPUT_SPRINT
 constexpr int kInputCount = (int)std::size(kInputs);
 struct InputMap { Ptr map = 0; u32 id[kInputCount] = {}; };
 InputMap g_maps[8];
@@ -524,7 +533,7 @@ HOOK(u8, TargetInZone, Ptr me, Ptr t, Ptr pos) {
 }
 u32 hCannotFireAtPed(Ptr me, Ptr t, u8 trait) {
     const u32 r = oCannotFireAtPed(me, t, trait);
-    if (!(r & 0xFF) || (r & 0xFF) == 0x19 || !on() || !isMe(me)) return r;
+    if (!(r & 0xFF) || !on() || !isMe(me) || ((r & 0xFF) == 0x19 && !open(t))) return r;
     if (!goFor(t) && !may(t)) return r;
     note("aim refusal %x lifted", r & 0xFF);
     return 0;
@@ -804,20 +813,33 @@ bool EngineFreedom::start(HMODULE module) {
     // No bytes are known for this one; the calls above prove it is the right function.
     if (memRead(g_base + kIsFriendly, have, 12) && hookInstall(module, g_base + kIsFriendly, (void*)hIsFriendly, (void**)&oIsFriendly, have, 12)) in++;
     else log_.info("engine: no hook on the friend test");
-    canResolve_ = memRead(g_base + kPedOf, have, sizeof kPedOfBytes - 1) && !memcmp(have, kPedOfBytes, sizeof kPedOfBytes - 1);
-    if (!canResolve_) log_.info("engine: a ped cannot be looked up: the partner's body cannot be shot at");
+    g_canResolve = memRead(g_base + kPedOf, have, sizeof kPedOfBytes - 1) && !memcmp(have, kPedOfBytes, sizeof kPedOfBytes - 1);
+    if (!g_canResolve) log_.info("engine: a ped cannot be looked up: the partner's body cannot be shot at");
     log_.info("engine: %d of %d hooks in, switched off until free roam", in, n + 1);
     return active_ = in > 0;
 }
 void EngineFreedom::set(const EngineRules& r) {
     if (!active_) return;
-    u32 v = (r.partner ? kPartner : 0u) | (r.story ? kStory : 0u) | (r.mercy ? kMercy : 0u);
+    u32 v = (r.partner ? kPartner : 0u) | (r.story ? kStory : 0u) | (r.mercy ? kMercy : 0u) | (r.people && r.zones ? kAdultsToo : 0u);
     if (r.zones) v |= kZones | (r.firing ? kFiring : 0u) | (r.melee ? kMelee : 0u);
     const u32 old = g_on.exchange(v);
     if (old != v) log_.info("engine: rules %02x -> %02x", old, v);
 }
+bool EngineFreedom::inPlace() { return (g_on & kZones) && inZone(); }
+bool EngineFreedom::meet(const Entity& ped, const Entity& me, bool adult) {
+    if (!g_canResolve || at<Ptr>(kPedOf, &me) != player() || !player()) return false;
+    const Ptr p = at<Ptr>(kPedOf, &ped);
+    if (!isPed(p) || p == player()) return false;
+    if (adult && !knownAdult(p)) {
+        const u32 v = ~idOf(p), home = v * 0x9E3779B1u >> 22;
+        u32 i = 0;
+        while (i < 8 && g_adults[home + i & 1023]) i++;
+        g_adults[home + i % 8 & 1023] = v;  // all taken: the first makes way
+    }
+    return nonCombatant(p);
+}
 void EngineFreedom::body(const Entity& ped, const Entity& me) {
-    if (!active_ || !canResolve_ || ped == body_) return;
+    if (!active_ || !g_canResolve || ped == body_) return;
     g_body = kNoBody;
     if (!ped.valid()) { body_ = ped; return; }
     const Ptr mine = at<Ptr>(kPedOf, &me);
@@ -846,7 +868,7 @@ void EngineFreedom::tick(unsigned long long now) {
     int n = 0;
     AcquireSRWLockExclusive(&g_liftLock);
     for (Lift& l : g_lift)
-        if (l.ped && (!(l.body ? r : r & (l.lead ? kPartner : kStory)) || now > l.until)) {
+        if (l.ped && (!(l.body ? r : r & (l.lead ? (u32)kPartner : kStory | kAdultsToo)) || now > l.until)) {
             back[n++] = l;
             l = Lift{};
             g_lifts--;

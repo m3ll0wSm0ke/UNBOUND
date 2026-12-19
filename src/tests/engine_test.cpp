@@ -329,6 +329,24 @@ int main() {
     e.set(stay); e.body(Entity{}, mine); CHECK(friendFrom(kCalls[1], me, body) == 1 && call<u32>(0x27FE400, me, body, (u8)1) == 0x17);
     e.set({}); e.tick(0); world();
 
+    // Non-combatants: only a known adult, only in a calm place, and only while that is switched on.
+    Entity kid, other; kid.a = 5; other.a = 4;
+    const EngineRules places{true, true, true, true, false, false, true};
+    g_area[0] = 1u << 9;
+    e.set(places); call<u8>(0x40F3260, ctx, (u8*)nullptr);
+    CHECK(EngineFreedom::inPlace() && EngineFreedom::meet(kid, mine, false) && !EngineFreedom::meet(other, mine, false));  // marked, not known
+    CHECK(call<u32>(0x27FE400, me, child, (u8)1) == 0x19 && !call<u8>(0x0D1C240, me, (u8*)nullptr, child) && guarded(g_child));
+    CHECK(!EngineFreedom::meet(kid, Entity{}, true) && call<u32>(0x27FE400, me, child, (u8)1) == 0x19);  // the lookup is not trusted
+    CHECK(EngineFreedom::meet(kid, mine, true));
+    CHECK(!call<u32>(0x27FE400, me, child, (u8)1) && call<u8>(0x0D1C240, me, (u8*)nullptr, child) == 1 && bare(g_child));
+    e.tick(GetTickCount64()); CHECK(bare(g_child));
+    e.set(all); CHECK(call<u32>(0x27FE400, me, child, (u8)1) == 0x19);  // switched off
+    e.set({false, true, true, true, true, false, true}); CHECK(!EngineFreedom::inPlace() && call<u32>(0x27FE400, me, child, (u8)1) == 0x19);
+    e.set(places); g_child.dead = true; CHECK(!call<u8>(0x0D1C240, me, (u8*)nullptr, child)); g_child.dead = false;
+    const u32 sprint = 0x8FFC75D6 & 0xFFFFFF; u8 map2[4]; const int offs = g_inputOff;
+    call<void>(0x198C8A0, map2, (const void*)&sprint, 0u); CHECK(g_inputOff == offs);
+    e.set({}); e.tick(0); CHECK(guarded(g_child)); world();
+
     // A death is left alone; leaving free roam gives everything else back.
     e.set(all);
     u8 damage[0x240] = {}; v<u8*>(damage, 0x228) = story; v<u8*>(damage, 0x40) = me;

@@ -16,7 +16,11 @@ cl %F% /DVICEHOOK_BUILDING /external:I "%~dp0sdk\inc" /external:W0 "%~dp0src\tes
 .\freedom_test.exe run || exit /b 1
 cl %F% /DVICEHOOK_BUILDING /external:I "%~dp0sdk\inc" /external:W0 "%~dp0src\tests\engine_test.cpp" "%S%\engine.cpp" "%S%\log.cpp" /Fe:engine_test.exe || exit /b 1
 .\engine_test.exe || exit /b 1
-cl %F% /DVICEHOOK_BUILDING /external:I "%~dp0sdk\inc" /external:W0 "%~dp0src\tests\clock_test.cpp" "%S%\clock.cpp" "%S%\cover.cpp" "%S%\hospital.cpp" "%S%\log.cpp" /Fe:clock_test.exe || exit /b 1
+cl %F% /DVICEHOOK_BUILDING /external:I "%~dp0sdk\inc" /external:W0 "%~dp0src\tests\clock_test.cpp" "%S%\clock.cpp" "%S%\cover.cpp" "%S%\hospital.cpp" "%S%\ambulance.cpp" "%S%\log.cpp" /Fe:clock_test.exe || exit /b 1
 .\clock_test.exe || exit /b 1
+cl %F% /DVICEHOOK_BUILDING /external:I "%~dp0sdk\inc" /external:W0 "%~dp0src\tests\places_test.cpp" "%S%\places.cpp" "%S%\story.cpp" %M% /Fe:places_test.exe || exit /b 1
+.\places_test.exe || exit /b 1
+cl %F% /DVICEHOOK_BUILDING /external:I "%~dp0sdk\inc" /external:W0 "%~dp0src\tests\ambulance_test.cpp" "%S%\ambulance.cpp" "%S%\log.cpp" /Fe:ambulance_test.exe || exit /b 1
+.\ambulance_test.exe || exit /b 1
 cd /d "%~dp0build\unbound" || exit /b 1
-cl %F% /external:I "%~dp0sdk\inc" /external:W0 /LD "%S%\plugin.cpp" "%S%\engine.cpp" "%S%\companion.cpp" "%S%\weapons.cpp" "%S%\story.cpp" "%S%\inspector.cpp" "%S%\clock.cpp" "%S%\cover.cpp" "%S%\hospital.cpp" %M% /Fe:UNBOUND.asi /link "%~dp0sdk\lib\ViceHook.lib"
+cl %F% /external:I "%~dp0sdk\inc" /external:W0 /LD "%S%\plugin.cpp" "%S%\engine.cpp" "%S%\companion.cpp" "%S%\weapons.cpp" "%S%\story.cpp" "%S%\inspector.cpp" "%S%\clock.cpp" "%S%\cover.cpp" "%S%\hospital.cpp" "%S%\ambulance.cpp" "%S%\places.cpp" %M% /Fe:UNBOUND.asi /link "%~dp0sdk\lib\ViceHook.lib"

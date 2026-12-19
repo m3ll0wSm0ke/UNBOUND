@@ -1,5 +1,21 @@
 # UNBOUND changelog
 
+## 0.6.6-dev (2026-12-18), test version. Nothing in it has been played yet
+- New (requested): calm places such as the strip club. It goes by the rules the game puts on a place, so it covers every place
+  of that kind (`places.cpp`). Two switches: "Run and sprint there", "People there notice and can be killed".
+  - The game's walking-speed cap on the player is refused there, and sprint is no longer blocked.
+  - When the player shoots or hurts someone, people within 30 m stop ignoring events. Who has not reacted a second later is
+    sent running. It is put back on leaving.
+  - People with the game's "non-combatant" mark can be killed there when their model is a known adult (951 models, by name).
+    Everyone else with that mark stays protected.
+- New (requested): an ambulance with two medics fetches the partner (`ambulance.cpp`, switch in the menu). It starts out of
+  sight. When it cannot come or is attacked, the body goes as before. The medics do not carry it.
+- New (requested): no swapping to a partner in hospital. The swap buttons read as not pressed for the game's scripts. If a swap
+  gets through all the same, control is handed back and the stay goes on. Until now the stay ended early.
+- New (requested): the double takes the player's last shots (10 seconds, six at most) in the same places, so the same parts can
+  come off. A head shot puts the partner down at once.
+- The double and the medics are no longer treated as ordinary people by the other parts of the mod.
+
 ## 0.6.5-dev (2026-12-18), test version
 - Fixed (to be confirmed in game): the partner's body could not be shot at. While the real partner is in hospital their
   protection is back on, and it covered the double too. The engine part now knows which person is the double and leaves it
