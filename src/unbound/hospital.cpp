@@ -6,6 +6,7 @@ namespace {
 constexpr uint64_t kHealthState = 0x7B4746AD264EF619ull, kIncapacitated = 0x2BFDD4D201674F42ull, kIncapacitate = 0xCE9DC6B2D62696E0ull;
 constexpr uint64_t kCanBeIncapacitated = 0x2753BEA2BB08AA07ull, kDownedDuration = 0xBF02DDDA499ADDB5ull;
 constexpr uint64_t kReviveDying = 0x645D354421E46E97ull, kResetInjury = 0x82BB5D1CB8C31D00ull;
+constexpr uint64_t kPainIsOff = 0xC02AB9DC172DC0E7ull, kScriptedIsOff = 0xD7F9C3F341479E19ull;
 constexpr uint32_t kWheel = 0x799A5B50, kSwitch = 0xA081CCED;  // INPUT_CHARACTER_WHEEL, INPUT_SWITCH_CHARACTER
 constexpr int kNoHeadGore = 245, kNoLimbGore = 246;  // PCF_DisableHeadGore, PCF_DisableLimbGore
 constexpr int kLowHealth = 50;        // Lucia reached the game's own "dying" state at 49 of 180
@@ -45,6 +46,33 @@ void PartnerHospital::show() {
     }
     hidden_ = Entity{};
 }
+void PartnerHospital::quiet(const Entity& ped) {
+    if (!exists(ped) || !yes(AUDIO::IS_ANY_SPEECH_PLAYING(ped))) return;
+    AUDIO::STOP_CURRENT_PLAYING_SPEECH(ped, 0);
+    if (!cut_) { cut_ = true; log_.info("hospital: a line cut off, still playing %d", yes(AUDIO::IS_ANY_SPEECH_PLAYING(ped))); }
+}
+void PartnerHospital::mute(const Entity& ped) {
+    if (muted_ == ped || !exists(ped)) return;
+    unmute();
+    hadSpeech_ = yes(AUDIO::IS_AMBIENT_SPEECH_DISABLED(ped));
+    hadScripted_ = yes(vh::invoke<BOOL>(kScriptedIsOff, ped));
+    hadPain_ = yes(vh::invoke<BOOL>(kPainIsOff, ped));
+    cut_ = false;
+    quiet(ped);
+    AUDIO::STOP_PED_SPEAKING(ped, TRUE);
+    AUDIO::SET_IS_SCRIPTED_SPEECH_DISABLED(ped, TRUE);
+    AUDIO::DISABLE_PED_PAIN_AUDIO(ped, TRUE);
+    muted_ = ped;
+    log_.info("hospital: the lead is silent; off before: speech %d scripted %d pain %d", hadSpeech_, hadScripted_, hadPain_);
+}
+void PartnerHospital::unmute() {
+    if (exists(muted_)) {
+        if (!hadSpeech_) AUDIO::STOP_PED_SPEAKING(muted_, FALSE);
+        if (!hadScripted_) AUDIO::SET_IS_SCRIPTED_SPEECH_DISABLED(muted_, FALSE);
+        if (!hadPain_) AUDIO::DISABLE_PED_PAIN_AUDIO(muted_, FALSE);
+    }
+    muted_ = Entity{};
+}
 void PartnerHospital::dropBody() {
     if (exists(double_)) {
         ENTITY::SET_ENTITY_AS_MISSION_ENTITY(double_, TRUE, TRUE);
@@ -81,6 +109,7 @@ bool PartnerHospital::dieAsDouble(const Entity& ped) {
     const Vector3 at = ENTITY::GET_ENTITY_COORDS(ped, FALSE);
     const float heading = ENTITY::GET_ENTITY_HEADING(ped);
     hide(ped);
+    mute(ped);
     heal(ped);  // out of sight, so that they cannot bleed to death for real
     ENTITY::SET_ENTITY_COORDS_NO_OFFSET(double_, at, FALSE, FALSE, FALSE, 0.f);
     ENTITY::SET_ENTITY_HEADING(double_, heading);
@@ -90,6 +119,9 @@ bool PartnerHospital::dieAsDouble(const Entity& ped) {
     PED::SET_PED_CONFIG_FLAG(double_, kNoHeadGore, FALSE);
     PED::SET_PED_CONFIG_FLAG(double_, kNoLimbGore, FALSE);
     ENTITY::SET_ENTITY_HEALTH(double_, 0, PLAYER::PLAYER_PED_ID(), FALSE, FALSE);
+    AUDIO::STOP_PED_SPEAKING(double_, TRUE);  // never undone: it is deleted
+    AUDIO::SET_IS_SCRIPTED_SPEECH_DISABLED(double_, TRUE);
+    AUDIO::DISABLE_PED_PAIN_AUDIO(double_, TRUE);
     return shown_ = true;
 }
 void PartnerHospital::heal(const Entity& ped) {
@@ -109,6 +141,7 @@ void PartnerHospital::leave(const char* why) {
     until_ = 0;
     const Entity h = hidden_;
     show();
+    unmute();
     heal(ped_);
     if (h.valid() && !(h == ped_)) heal(h);
     log_.info("hospital: the stay ends: %s", why);
@@ -123,6 +156,8 @@ void PartnerHospital::tick(bool on, const Entity& partner, uint32_t character, u
             return say("UNBOUND: %s is out of hospital. You can swap again.", now);
         }
         const bool here = exists(ped_);
+        quiet(muted_);
+        if (shown_) quiet(double_);
         if (shown_ && exists(double_) && !yes(ENTITY::IS_ENTITY_ON_SCREEN(double_))) {  // taken away once the player has left
             const Vector3 a = ENTITY::GET_ENTITY_COORDS(double_, FALSE), b = ENTITY::GET_ENTITY_COORDS(PLAYER::PLAYER_PED_ID(), FALSE);
             if ((a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y) > 40.f * 40.f) dropBody();
@@ -147,7 +182,7 @@ void PartnerHospital::tick(bool on, const Entity& partner, uint32_t character, u
             say("UNBOUND: %s was taken to hospital. Swapping is back in %u:%02u.", now);
         }
         // The game may bring them back in another body meanwhile.
-        if (gone_ && exists(partner) && !(partner == PLAYER::PLAYER_PED_ID())) hide(partner);
+        if (gone_ && exists(partner) && !(partner == PLAYER::PLAYER_PED_ID())) { hide(partner); mute(partner); }
         return;
     }
     if (!exists(partner) || partner == PLAYER::PLAYER_PED_ID()) { dropBody(); ped_ = Entity{}; return; }
@@ -178,6 +213,7 @@ void PartnerHospital::tick(bool on, const Entity& partner, uint32_t character, u
         log_.info("hospital: the double dies in their place");
         return say("UNBOUND: %s is down. No swapping for %u:%02u.", now);
     }
+    mute(partner);
     if (!down && !dead) {
         vh::invoke<void>(kCanBeIncapacitated, partner, TRUE);
         vh::invoke<BOOL>(kIncapacitate, partner);

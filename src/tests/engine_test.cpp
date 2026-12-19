@@ -46,11 +46,11 @@ struct alignas(16) Person {
     u8 e[0x100] = {}, flags[0x200] = {}, hc[0x40] = {}, hd[0xE00] = {}, proofs[0x40] = {};
     bool lead = false, ally = false, dead = false, civil = false;
 };
-static Person g_me, g_lucia, g_story, g_plain, g_child;
-static Person* const kAll[] = {&g_me, &g_lucia, &g_story, &g_plain, &g_child};
+static Person g_me, g_lucia, g_story, g_plain, g_child, g_double;
+static Person* const kAll[] = {&g_me, &g_lucia, &g_story, &g_plain, &g_child, &g_double};
 static u8 g_info[0x1200], g_tg[0x1700], g_stance[0xD00], g_rel[0x20];
 template <class T> static T& v(u8* p, size_t o) { return *(T*)(p + o); }
-static Person* byId(u32 id) { return id >= 1 && id <= 5 ? kAll[id - 1] : nullptr; }
+static Person* byId(u32 id) { return id >= 1 && id <= 6 ? kAll[id - 1] : nullptr; }
 static Person* of(u8* e) { for (Person* p : kAll) if (p->e == e) return p; return nullptr; }
 static u8 isLocal(u32 id) { return id == 1; }
 static u8 isLeadFn(u8* e) { return of(e)->lead; }
@@ -62,6 +62,7 @@ static u8* flagsOf(u32 id) { return byId(id)->flags; }
 static u8* healthOf(u32 id) { return byId(id)->hc; }
 static u8* proofsOf(u32 id) { return byId(id)->proofs; }
 static u8* fromHandle(u32 id) { Person* p = byId(id); return p ? p->e : nullptr; }
+static u8* pedOf(const Entity* r) { return fromHandle((u32)r->a); }
 static int g_unlocks;
 static void unlock(u8* hd) { g_unlocks++; hd[0x88] = 0; }
 static void unpack(const float* in, float* out) { memcpy(out, in, 16); }
@@ -165,6 +166,9 @@ static void image() {
     jump(0x5049640, (void*)healthOf); jump(0x03DDB40, (void*)proofsOf); jump(0x597FFA0, (void*)unlock); jump(0x041E240, (void*)fromHandle);
     jump(0x4DC3790, (void*)unpack); jump(0x0B1B050, (void*)inputId); jump(0x0D1B500, (void*)noFn);
     page(0x4FE0120);
+    // The ped lookup: the real first bytes (push rsi; sub rsp,20h; call; test rax,rax), and a stand-in where they call to.
+    memcpy(page(0x526E340), "\x56\x48\x83\xEC\x20\xE8\x86\x8F\x1C\xFB\x48\x85\xC0\x48\x83\xC4\x20\x5E\xC3", 19);
+    jump(0x526E34A + (u32)0xFB1C8F86, (void*)pedOf);
     g_orig = {{0x27FE400, (void*)cannotFire}, {0x151A710, (void*)setInvincible}, {0x4BBC750, (void*)setCompanion}, {0x03DD960, (void*)setProofBit},
               {0x4F68BD0, (void*)areaBit}, {0x5289370, (void*)areaSpot}, {0x05778D0, (void*)areaMask}, {0x40F3260, (void*)areaCollect},
               {0x0632380, (void*)blockReason}, {0x4512980, (void*)disableFiring}, {0x198C8A0, (void*)inputOff}, {0x012AC20, (void*)yesFn},
@@ -298,6 +302,32 @@ int main() {
     call<void>(0x14046B0, hit, (u8*)nullptr, (u8*)nullptr); CHECK(!g_lucia.hd[0x124]);
     e.set({}); e.tick(0); CHECK(g_lucia.hd[0x124] && !(g_lucia.hc[0x17] & 2) && !g_lucia.hd[0x89]);
     world();
+
+    // The partner's dead double: open to the player also while the partner is protected; other dead people are not.
+    person(g_double, 6, true, true); protect(g_double); g_double.dead = true;
+    u8* body = g_double.e;
+    Entity dbl, mine; dbl.a = 6; mine.a = 1;
+    const EngineRules stay{true, true, true, false, true, true};
+    e.set(stay);
+    CHECK(call<u32>(0x27FE400, me, body, (u8)1) == 0x17 && friendFrom(kCalls[1], me, body) == 1);  // not told yet
+    e.body(dbl, Entity{}); CHECK(friendFrom(kCalls[1], me, body) == 1);  // the lookup does not find the player: not trusted
+    e.body(dbl, mine);
+    const unsigned before = EngineFreedom::partnerHits();
+    g_unlocks = 0;
+    v<u8*>(hit, 0x228) = body;
+    CHECK(!friendFrom(kCalls[1], me, body) && friendFrom(kCalls[1], plain, body) == 1 && !call<u32>(0x27FE400, me, body, (u8)1));
+    CHECK(call<u8>(0x0D1C240, me, (u8*)nullptr, body) == 1 && !call<u8>(0x4626D50, body, (u8*)nullptr) && call<u8>(0x195AC80, body) == 1);
+    CHECK(call<u8>(0x25668C0, body, me, (u8*)nullptr, 2.5f, (u8*)nullptr, (u8*)nullptr, (u8*)nullptr, 77ull) == 1);
+    CHECK(!call<u8>(0x2813110, body) && call<u8>(0x27FEA40, (u8)1, body, me) == 1);  // no lock-on to the dead
+    call<void>(0x14046B0, hit, (u8*)nullptr, (u8*)nullptr);
+    CHECK(EngineFreedom::partnerHits() == before && !g_unlocks && !g_double.hd[0x89] && !g_double.hd[0x124]);
+    CHECK(call<u32>(0x27FE400, me, lucia, (u8)1) == 0x17 && guarded(g_lucia));  // the real one stays protected
+    g_story.dead = true; CHECK(!call<u8>(0x0D1C240, me, (u8*)nullptr, story)); g_story.dead = false;
+    e.tick(GetTickCount64()); CHECK(call<u8>(0x195AC80, body) == 1);
+    e.set({false, false, false, false, false, true}); CHECK(!friendFrom(kCalls[1], me, body));  // everything else off
+    e.set({}); CHECK(friendFrom(kCalls[1], me, body) == 1);  // a mission
+    e.set(stay); e.body(Entity{}, mine); CHECK(friendFrom(kCalls[1], me, body) == 1 && call<u32>(0x27FE400, me, body, (u8)1) == 0x17);
+    e.set({}); e.tick(0); world();
 
     // A death is left alone; leaving free roam gives everything else back.
     e.set(all);

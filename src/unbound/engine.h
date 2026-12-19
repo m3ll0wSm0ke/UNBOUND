@@ -15,11 +15,14 @@ public:
     void tick(unsigned long long now);   // script thread: writes the log, gives protection back
     void restore(const char* why);       // off, and everything put back
     void report();
+    // Every frame: the dead double of the partner, or nothing. The player may go on shooting at it. ME: the player.
+    void body(const Entity& ped, const Entity& me);
     static unsigned partnerHits();  // the player's hits that reached the partner
 private:
     void drain();
     Logger& log_;
-    bool active_ = false;
+    bool active_ = false, canResolve_ = false;
+    Entity body_;
     unsigned lines_ = 0;
 };
 }

@@ -25,6 +25,8 @@ typedef uintptr_t Ptr;
 u8* g_base;
 enum : u32 { kZones = 1, kFiring = 2, kMelee = 4, kPartner = 8, kStory = 16, kMercy = 32, kPeople = kPartner | kStory };
 std::atomic<u32> g_on{0};
+constexpr u32 kNoBody = ~0u;         // 0 is a real person: Lucia was 00000
+std::atomic<u32> g_body{kNoBody};    // the double that died in the partner's place
 thread_local int t_ours;     // inside a call of our own: every hook passes through
 thread_local int t_grading;  // inside the lock-on's threat test
 struct Ours { Ours() { t_ours++; } ~Ours() { t_ours--; } };
@@ -65,11 +67,15 @@ constexpr u32 kIsLocal = 0x4DA28F0, kIsLead = 0x0E8D610, kIsDead = 0x4E23920, kR
     kGroupOf = 0x5226DC0, kInGroup = 0x39A4D80, kSafeZone = 0x5069EB0, kPedFlags = 0x4EF6280, kHealth = 0x5049640,
     kProofs = 0x03DDB40, kUnlockReserves = 0x597FFA0, kFromHandle = 0x041E240, kUnpackPos = 0x4DC3790, kInputId = 0x0B1B050,
     kTargetingBlocked = 0x0D1B500, kPlayerPed = 0xAB56E38, kIsFriendly = 0x4FE0120, kAreaBit = 0x4F68BD0;
+// CPed* of a script's ped reference, the one the ped natives use. Address and bytes as in Kerosene's notes.
+constexpr u32 kPedOf = 0x526E340;
+constexpr char kPedOfBytes[] = "\x56\x48\x83\xEC\x20\xE8\x86\x8F\x1C\xFB\x48\x85";
 u32 idOf(Ptr e) { return rd<u32>(e + 0x9C); }
 u32 shortId(Ptr e) { return idOf(e) & 0x1FFFF; }
 bool isPed(Ptr e) { return e && rd<u8>(e + 0x30) == 3; }
 bool isMe(Ptr e) { return e && at<u8>(kIsLocal, idOf(e)) != 0; }
 bool isLeadPed(Ptr e) { return at<u8>(kIsLead, e) != 0; }
+bool isBody(Ptr e) { const u32 b = g_body.load(std::memory_order_relaxed); return b != kNoBody && isPed(e) && idOf(e) == b; }
 bool alive(Ptr e) { return at<u8>(kIsDead, idOf(e)) == 0; }
 Ptr player() { return rd<Ptr>((Ptr)g_base + kPlayerPed); }
 Ptr playerInfo() { const Ptr p = player(); return p ? at<Ptr>(kPlayerInfo, idOf(p)) : 0; }
@@ -118,8 +124,9 @@ bool nonCombatant(Ptr t) {
 // Someone whose protection the owner's settings lift.
 bool open(Ptr t) {
     const u32 r = on();
-    if (!(r & kPeople) || !isPed(t) || t == player() || isMe(t)) return false;
-    return (r & (isLeadPed(t) ? kPartner : kStory)) && alive(t) && !nonCombatant(t);
+    if (!r || !isPed(t) || t == player() || isMe(t)) return false;
+    if (isBody(t)) return true;  // dead, and nobody's friend any more, also while the partner is protected
+    return (r & kPeople) && (r & (isLeadPed(t) ? kPartner : kStory)) && alive(t) && !nonCombatant(t);
 }
 // Also anyone ordinary in a restricted place.
 bool may(Ptr t) {
@@ -149,7 +156,7 @@ constexpr u32 kProofBits = 0x0F3F, kCompanionProofs = 0x702;
 // Person flags 463, 465 (bullets pass), 722 (damage dropped), 844 (no lock-on); the per-frame copy is 0x8C further on.
 constexpr struct { u32 off; u8 bit; } kFlagBytes[] = {{0x49, 0x80}, {0x4A, 2}, {0x6A, 4}, {0x79, 0x10}};
 constexpr int kFlagCount = (int)std::size(kFlagBytes);
-struct Lift { Ptr ped = 0; u64 until = 0; u32 id = 0, p10 = 0, p14 = 0, source = 0, flags = 0; bool invincible = false, locked = false, lead = false, added = false; };
+struct Lift { Ptr ped = 0; u64 until = 0; u32 id = 0, p10 = 0, p14 = 0, source = 0, flags = 0; bool invincible = false, locked = false, lead = false, added = false, body = false; };
 constexpr int kLifts = 32;
 constexpr u64 kLiftMs = 10000;
 SRWLOCK g_liftLock = SRWLOCK_INIT;
@@ -192,13 +199,13 @@ void setLock(Ptr hd, Ptr hc, u8 v) {
 void lift(Ptr ped) {
     const u32 id = idOf(ped), name = id & 0x1FFFF;
     const u64 until = GetTickCount64() + kLiftMs;
-    const bool lead = isLeadPed(ped), mercy = lead && (on() & kMercy);  // before the guard, which silences on()
+    const bool body = isBody(ped), lead = !body && isLeadPed(ped), mercy = lead && (on() & kMercy);  // before the guard, which silences on()
     Ours guard;
     AcquireSRWLockExclusive(&g_liftLock);
     const int before = g_lifts;
     Lift* l = findLift(ped, id, true);
     const bool first = g_lifts != before, known = l != nullptr;
-    if (l) { l->until = until; l->lead = lead; }
+    if (l) { l->until = until; l->lead = lead; l->body = body; }
     ReleaseSRWLockExclusive(&g_liftLock);
     if (!known) return;  // more people than can be remembered: they keep their protection
     Lift f;
@@ -217,7 +224,8 @@ void lift(Ptr ped) {
             take(p + kFlagBytes[i].off + 0x8C, kFlagBytes[i].bit);
         }
     const Ptr hc = at<Ptr>(kHealth, id), hd = hc ? rd<Ptr>(hc + 0x20) : 0;
-    if (hd) {
+    if (hd && body) wr<u8>(hd + 0x89, 0);  // nothing else about a dead one's health is touched
+    else if (hd) {
         const int reserve = rd<int>(hd + 0xB4);
         const bool owned = rd<Ptr>(hd + 0xD20) != 0;
         f.invincible = rd<u8>(hd + 0x89) || rd<u8>(hd + 0x88);
@@ -243,6 +251,7 @@ void lift(Ptr ped) {
     if ((l = findLift(ped, id, true)) != nullptr) {
         l->until = until;
         l->lead = lead;
+        l->body = body;
         l->p10 |= f.p10;
         l->p14 |= f.p14;
         l->flags |= f.flags;
@@ -525,6 +534,7 @@ HOOK(u32, FireAtTarget, Ptr me, Ptr t, Ptr flags) {
     if (!on() || !t || !isMe(me)) return r;
     const bool ok = goFor(t) || (r && may(t));
     if (!r) return r;
+    if (ok && isBody(t)) note("the partner's body: fire answer %x", r);
     if (!ok || !((r >= 5 && r <= 7) || r == 0x18 || r == 0x29 || r == 0x2A)) { note("fire refusal %x kept", r); return r; }
     note("fire refusal %x lifted", r);
     return 0;
@@ -583,7 +593,7 @@ HOOK(Ptr, SafetyTarget, Ptr tg) {
 }
 HOOK(u8, LockOnFilter, Ptr t) {
     const u8 r = oLockOnFilter(t);
-    if (r || !open(t)) return r;
+    if (r || isBody(t) || !open(t)) return r;
     note("person %05x: lock-on allowed", shortId(t));
     return 1;
 }
@@ -636,12 +646,12 @@ constexpr int kFriendCallCount = (int)std::size(kFriendCalls);
 HOOK(u8, IsFriendly, Ptr a, Ptr b, u8 c, u8 d, u8 e, u8 f) {
     const u64 from = (u64)((u8*)_ReturnAddress() - g_base) - 5;  // every one of them is a 5-byte call
     const u8 r = oIsFriendly(a, b, c, d, e, f);
-    if (!r || !a || !b || !(on() & kPeople)) return r;
+    if (!r || !a || !b || !on()) return r;
     int i = 0;
     while (kFriendCalls[i] != from) if (++i == kFriendCallCount) return r;
     if (!i && !t_grading) return r;
     const Ptr me = i ? a : b, t = i ? b : a;
-    if (!isMe(me) || !open(t)) return r;
+    if (!isMe(me) || !open(t) || (!i && isBody(t))) return r;  // no lock-on to the dead
     note("person %05x: not a friend for aim check %u", shortId(t), (u32)i);
     return 0;
 }
@@ -704,7 +714,7 @@ HOOK(void, DamageEvent, Ptr d, Ptr a, Ptr b) {
         if (!by) by = rd<Ptr>(d + 0x40);
         if (!isPed(t) || !isMe(by) || !goFor(t)) t = 0;
         else {
-            if (isLeadPed(t)) g_partnerHits++;
+            if (isLeadPed(t) && !isBody(t)) g_partnerHits++;
             note("person %05x: the player's damage arrives", shortId(t));
         }
     }
@@ -794,6 +804,8 @@ bool EngineFreedom::start(HMODULE module) {
     // No bytes are known for this one; the calls above prove it is the right function.
     if (memRead(g_base + kIsFriendly, have, 12) && hookInstall(module, g_base + kIsFriendly, (void*)hIsFriendly, (void**)&oIsFriendly, have, 12)) in++;
     else log_.info("engine: no hook on the friend test");
+    canResolve_ = memRead(g_base + kPedOf, have, sizeof kPedOfBytes - 1) && !memcmp(have, kPedOfBytes, sizeof kPedOfBytes - 1);
+    if (!canResolve_) log_.info("engine: a ped cannot be looked up: the partner's body cannot be shot at");
     log_.info("engine: %d of %d hooks in, switched off until free roam", in, n + 1);
     return active_ = in > 0;
 }
@@ -803,6 +815,18 @@ void EngineFreedom::set(const EngineRules& r) {
     if (r.zones) v |= kZones | (r.firing ? kFiring : 0u) | (r.melee ? kMelee : 0u);
     const u32 old = g_on.exchange(v);
     if (old != v) log_.info("engine: rules %02x -> %02x", old, v);
+}
+void EngineFreedom::body(const Entity& ped, const Entity& me) {
+    if (!active_ || !canResolve_ || ped == body_) return;
+    g_body = kNoBody;
+    if (!ped.valid()) { body_ = ped; return; }
+    const Ptr mine = at<Ptr>(kPedOf, &me);
+    if (!mine || mine != player()) return;  // the player is changing: tried again next frame
+    const Ptr p = at<Ptr>(kPedOf, &ped);
+    if (!isPed(p) || p == mine) return;
+    body_ = ped;
+    g_body = idOf(p);
+    log_.info("engine: person %05x is the partner's body: open to the player", shortId(p));
 }
 unsigned EngineFreedom::partnerHits() { return g_partnerHits; }
 void EngineFreedom::drain() {
@@ -822,7 +846,7 @@ void EngineFreedom::tick(unsigned long long now) {
     int n = 0;
     AcquireSRWLockExclusive(&g_liftLock);
     for (Lift& l : g_lift)
-        if (l.ped && (!(r & (l.lead ? kPartner : kStory)) || now > l.until)) {
+        if (l.ped && (!(l.body ? r : r & (l.lead ? kPartner : kStory)) || now > l.until)) {
             back[n++] = l;
             l = Lift{};
             g_lifts--;

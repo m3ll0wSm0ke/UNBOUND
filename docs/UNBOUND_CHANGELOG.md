@@ -1,5 +1,12 @@
 # UNBOUND changelog
 
+## 0.6.5-dev (2026-12-18), test version
+- Fixed (to be confirmed in game): the partner's body could not be shot at. While the real partner is in hospital their
+  protection is back on, and it covered the double too. The engine part now knows which person is the double and leaves it
+  open to the player. The real partner stays protected, and shots at the body do not count as hits on them.
+- Fixed (to be confirmed in game): the partner went on talking after "dying". The real one is alive and only hidden; now they
+  and the double are silent during the stay, and the partner's voice is put back as it was afterwards.
+
 ## 0.6.4-dev (2026-12-18), test version
 - Fixed: trying to swap to a partner in hospital left the player unable to move until the time was up. The swap waited for a
   "ready" that UNBOUND held back. Now the game hears that the partner is busy, which should make it give up at once. If a

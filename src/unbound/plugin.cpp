@@ -16,7 +16,7 @@
 #include "weapons.h"
 #include <memory>
 using namespace unbound;
-static constexpr const char* kVersion = "0.6.4-dev";
+static constexpr const char* kVersion = "0.6.5-dev";
 static constexpr uint32_t kGameBuild = 1794606036;  // Xbox Series 1.0.2.1
 static constexpr uint32_t kMinHook = 0x001100;      // 0.17.0 (0xMMmmpp)
 static HMODULE g_module;
@@ -50,7 +50,7 @@ static int minutesIndex() {
     return 0;
 }
 static void onHurt(int, int, int, void*) { g_companion.hurt(); }
-static void onUnload() { g_clock.stop(); g_hospital.leave("unload"); g_cover.restore("unload"); g_companion.restore("unload"); g_weapons.restore("unload"); g_story.restore("unload"); g_inspector.restore(); g_engine.restore("unload"); }
+static void onUnload() { g_clock.stop(); g_hospital.leave("unload"); g_engine.body({}, {}); g_cover.restore("unload"); g_companion.restore("unload"); g_weapons.restore("unload"); g_story.restore("unload"); g_inspector.restore(); g_engine.restore("unload"); }
 static void onAct(int, int, int, void* ctx) { if (g_acts.size() < 8) g_acts.push_back((Act)(intptr_t)ctx); }
 static void onReport(int, int, int, void*) { g_weapons.report(); g_engine.report(); showNotification("UNBOUND: weapon report written to the log"); }
 
@@ -191,7 +191,7 @@ static void scriptMain() {
     unloadHandlerRegister(g_module, onUnload);
     applyConfig();
     g_log.info("ready");
-    showNotification("UNBOUND 0.6.4-dev loaded");
+    showNotification("UNBOUND 0.6.5-dev loaded");
     bool wasFree = false;
     Story story_ = Story::Unknown;
     Entity player;
@@ -232,6 +232,7 @@ static void scriptMain() {
             g_cover.tick(cover);
             g_hospital.tick(cover, g_cover.partner(), g_cover.character(), EngineFreedom::partnerHits(), g_config.hospitalMinutes, now);
         }
+        g_engine.body(g_hospital.body(), PLAYER::PLAYER_PED_ID());
         if (level) g_companion.observe();
         g_weapons.update({g_config.weaponZones, g_config.weaponFiring, g_config.weaponMelee, g_config.weaponLog}, freeRoam, now);
         if (now >= storyAt) {

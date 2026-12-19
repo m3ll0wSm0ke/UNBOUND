@@ -26,6 +26,7 @@ VH_API uint32_t outfitSave(Ped) { g_outfits++; return 77; }
 VH_API void outfitRelease(uint32_t) { g_outfits--; }
 VH_API BOOL outfitApply(Ped, uint32_t) { CHECK(!g_double.visible && g_double.frozen); return !g_naked; }
 VH_API void showNotification(const char* s) { g_notes++; printf("  shown: %s\n", s); }
+static bool g_off[10][3], g_talks[10]; static int g_cuts;  // speech, scripted, pain; by person
 static u64 g_me = 1, g_id, g_ret[8];
 static std::vector<u64> g_a;
 static std::map<u64, void*> g_hooks;
@@ -54,6 +55,17 @@ VH_API u64* nativeCall() {
     memset(g_ret, 0, sizeof g_ret);
     const u64 a = g_a.empty() ? 0 : g_a[0];
     auto ent = [](u64 x) { g_ret[0] = x; g_ret[1] = x ? 5 : 0; };
+    const bool set = g_a.size() > 2 && (g_a[2] & 0xFF);
+    switch (a < 10 ? g_id : 0) {
+    case 0xAADF1C2C629B28BFull: g_off[a][0] = set; return g_ret;
+    case 0x1CEEAF1D4D21C514ull: g_off[a][1] = set; return g_ret;
+    case 0x6BF04F17565BE3E1ull: g_off[a][2] = set; return g_ret;
+    case 0x95D3C0006CD3D2F6ull: g_ret[0] = g_off[a][0]; return g_ret;
+    case 0xD7F9C3F341479E19ull: g_ret[0] = g_off[a][1]; return g_ret;
+    case 0xC02AB9DC172DC0E7ull: g_ret[0] = g_off[a][2]; return g_ret;
+    case 0xA05C61368D6F8DCAull: g_ret[0] = g_talks[a]; return g_ret;
+    case 0x907E26F2862D0F19ull: g_talks[a] = false; g_cuts++; return g_ret;
+    }
     if (a == 9) switch (g_id) {
     case 0x742054EA53D89812ull: CHECK(!g_double.headOff && !g_double.limbOff && g_double.visible && g_a[3] == g_me); g_double.hp = (int)g_a[2]; return g_ret;
     case 0x294E68AB82610485ull: g_double.frozen = (g_a[2] & 0xFF) != 0; return g_ret;
@@ -183,12 +195,14 @@ int main() {
     Entity lucia; lucia.a = 2; lucia.b = 5;
     PartnerHospital h(log);
     unsigned long long n = 1000000;
-    auto back = [&] { return !h.away() && g_visible && g_solid && !g_frozen && g_state == 1 && g_hp == 180; };
+    auto silent = [&](int who) { return g_off[who][0] && g_off[who][1] && g_off[who][2] && !g_talks[who]; };
+    auto speaks = [&] { return !g_off[2][0] && !g_off[2][1] && !g_off[2][2]; };
+    auto back = [&] { return !h.away() && speaks() && g_visible && g_solid && !g_frozen && g_state == 1 && g_hp == 180; };
     h.tick(true, lucia, 0xD058819F, 4, 3, n);
     g_hp = 40; h.tick(true, lucia, 0xD058819F, 4, 3, n += 250); CHECK(!h.away());  // hurt by someone else: not ours
     g_hp = 180; h.tick(true, lucia, 0xD058819F, 4, 3, n += 250);
     g_hp = 120; h.tick(true, lucia, 0xD058819F, 6, 3, n += 250); CHECK(!h.away()); h.frame(); CHECK(!g_pads);
-    g_hp = 45; h.tick(true, lucia, 0xD058819F, 8, 3, n += 250); CHECK(h.away() && g_state == 3 && g_notes == 1);
+    g_hp = 45; h.tick(true, lucia, 0xD058819F, 8, 3, n += 250); CHECK(h.away() && g_state == 3 && g_notes == 1 && silent(2));
     h.frame(); CHECK(g_pads == 2);
     h.tick(true, lucia, 0xD058819F, 8, 3, n += 9000); CHECK(g_visible);  // the player is looking
     g_seen = false; h.tick(true, lucia, 0xD058819F, 8, 3, n += 250); CHECK(!g_visible && !g_solid && g_frozen && g_notes == 2);
@@ -206,12 +220,15 @@ int main() {
     h.tick(true, lucia, 0xD058819F, 21, 3, n += 250); CHECK(g_made == 1 && !g_double.visible && !g_double.solid && g_double.frozen && !h.away());
     h.tick(true, lucia, 0xD058819F, 21, 3, n += 61000); CHECK(g_deleted == 1 && !h.away());  // let be
     g_hp = 100; h.tick(true, lucia, 0xD058819F, 22, 3, n += 250); CHECK(g_made == 2);
+    CHECK(speaks() && !h.body().valid()); g_talks[2] = true;  // hurt, not down: they may scream
     g_hp = 45; h.tick(true, lucia, 0xD058819F, 23, 3, n += 250);
+    CHECK(silent(2) && silent(9) && g_cuts == 1 && h.body().a == 9);
+    g_talks[2] = g_talks[9] = true; h.tick(true, lucia, 0xD058819F, 23, 3, n += 250); CHECK(silent(2) && silent(9) && g_cuts == 3);
     CHECK(h.away() && g_made == 2 && g_double.hp == 0 && g_double.visible && g_double.solid && !g_double.frozen);
     CHECK(!g_visible && !g_solid && g_frozen && g_hp == 180 && g_state == 1 && g_notes == 1);
     h.tick(true, lucia, 0xD058819F, 23, 3, n += 30000); CHECK(g_deleted == 1 && g_state == 1);  // the body stays in view
     g_seen = false; h.tick(true, lucia, 0xD058819F, 23, 3, n += 250); CHECK(g_deleted == 1);     // and close by
-    g_far = true; h.tick(true, lucia, 0xD058819F, 23, 3, n += 250); CHECK(g_deleted == 2 && h.away());
+    g_far = true; h.tick(true, lucia, 0xD058819F, 23, 3, n += 250); CHECK(g_deleted == 2 && h.away() && !h.body().valid() && silent(2));
     h.tick(true, lucia, 0xD058819F, 23, 3, n += 150000); CHECK(back() && g_deleted == 2);
     h.tick(true, lucia, 0xD058819F, 23, 3, n += 250); g_hp = 5; h.tick(true, lucia, 0xD058819F, 24, 3, n += 250);  // one shot
     CHECK(h.away() && g_made == 3 && g_double.hp == 0);
@@ -222,6 +239,8 @@ int main() {
     CHECK(h.away() && g_made == 4 && g_state == 3); h.leave("x"); g_car = false;  // in a vehicle: knocked out
     g_naked = true; h.tick(true, lucia, 0xD058819F, 26, 3, n += 60000); g_hp = 5; h.tick(true, lucia, 0xD058819F, 27, 3, n += 250);
     CHECK(h.away() && g_made == 5 && g_deleted == 5 && g_state == 3); h.leave("x"); CHECK(back() && !g_outfits);
+    g_off[2][1] = true; h.tick(true, lucia, 0xD058819F, 27, 3, n += 60000); g_hp = 5; h.tick(true, lucia, 0xD058819F, 28, 3, n += 250);
+    CHECK(h.away() && silent(2)); h.leave("x"); CHECK(!g_off[2][0] && g_off[2][1] && !g_off[2][2]);  // what the game had off stays off
     p.tick(true); g_dead = true; CHECK(ask(0x4503560, 2) == 1); CHECK(!ask(0x4502DA0, 0xD058819F) && !PartnerCover::swapAsked());
     PartnerCover::noSwap(true); CHECK(ask(0x4502DA0, 0xD058819F) == 1 && !ask(0x4502DA0, 0x072B3FF4) && !PartnerCover::swapAsked());
     CHECK(ask(0x4503560, 1) && !PartnerCover::swapAsked());
