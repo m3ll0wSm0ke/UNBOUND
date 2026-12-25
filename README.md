@@ -1,6 +1,6 @@
 # UNBOUND
 
-A story mode mod for GTA VI on PC, by m3ll0w.
+A story mode mod for the game on PC, by m3ll0w.
 
 > **This is a test version (0.6.10-dev).** It is still being built. The swap lock worked in the game. The ambulance came
 > in 0.6.6-dev, but not always. The fix for that, the stretcher, and shooting the people at the motel pass the
@@ -36,7 +36,7 @@ Good to know:
 
 ## What you need
 
-- GTA VI running on PC, game build **1.0.2.1**. On any other build UNBOUND stays off and tells you so.
+- The game running on PC, build **1.0.2.1**. On any other build UNBOUND stays off and tells you so.
 - A launcher that loads mods from a mods folder. Only tested with Larp More Better 0.7.0-hotfix2.
 - ViceHook 0.17.0 or newer, and ViceMenu for the in-game settings. Both are in the download.
 

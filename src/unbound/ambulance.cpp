@@ -6,7 +6,7 @@ namespace {
 constexpr uint64_t kCar = 0x3B0670BEA7102573ull;  // "ambulance"
 constexpr uint64_t kMedic[2] = {0x903978ED51A7B94Aull, 0x6134999300302880ull};  // s_m_x_aa_emt_00, s_f_x_aa_emt_00
 constexpr uint64_t kBed = 0x69A90EE1885248A2ull;  // prop_am_gurney_01a
-constexpr Hash kRush = 786468;  // goes round traffic and through red lights: GTA V's number, used in this game by Kerosene
+constexpr Hash kRush = 786468;  // goes round traffic and through red lights: a number of the series' last game, used here by Kerosene
 // Hospitals by map position, from "GTA VI Landmarks Data" (CC BY 4.0, gtadb.org); approximate, the road nearby is used.
 constexpr float kHospitals[][2] = {{-2958.1f, 4498.4f}, {-1418.f, 2873.2f}, {-6876.5f, -123.4f}, {-2004.1f, -5189.8f}, {1036.6f, 2105.6f}, {-1176.5f, 1070.5f}};
 bool yes(BOOL b) { return (b & 0xFF) != 0; }
